@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { createRoot } from 'react-dom/client';
-import { Bell, Plus, Search, Settings, CheckCircle2, Circle, Phone, Calendar, Clock, Tag, Trash2, Filter, BarChart3, Archive, Star, ChevronDown, X } from 'lucide-react';
+import { createRoot } from "react-dom/client";
+import React, { useState, useEffect, useRef } from 'react';
+import { Bell, Plus, Search, Settings, CheckCircle2, Circle, Phone, Calendar, Clock, Tag, Trash2, Filter, BarChart3, Archive, Star, ChevronDown, X, Mail, Send } from 'lucide-react';
+import { loadEmailConfig, saveEmailConfig, isEmailConfigured, shouldSendEmail, sendDailyEmail, sendTestEmail, buildTaskListHtml, buildStatsText } from './src/dailyEmailService.js';
 const TodoApp = () => {
   const [activeTab, setActiveTab] = useState('today');
   const [tasks, setTasks] = useState([]);
@@ -12,6 +13,10 @@ const TodoApp = () => {
   const [filterPriority, setFilterPriority] = useState('all');
   const [darkMode, setDarkMode] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [emailConfig, setEmailConfig] = useState(loadEmailConfig());
+  const [emailStatus, setEmailStatus] = useState(''); // '', 'sending', 'success', 'error'
+  const tasksRef = useRef([]);
 
   // New task form state
   const [newTask, setNewTask] = useState({
@@ -75,7 +80,23 @@ const TodoApp = () => {
   // Save tasks to localStorage whenever they change
   useEffect(() => {
     localStorage.setItem('todoTasks', JSON.stringify(tasks));
+    tasksRef.current = tasks;
   }, [tasks]);
+
+  // Dnevni email scheduler - preveri vsako minuto
+  useEffect(() => {
+    const emailInterval = setInterval(() => {
+      const config = loadEmailConfig();
+      if (shouldSendEmail(config)) {
+        sendDailyEmail(tasksRef.current, categories, config).then(result => {
+          if (result.success) {
+            console.log('[TodoApp] Dnevni email uspešno poslan');
+          }
+        });
+      }
+    }, 60000);
+    return () => clearInterval(emailInterval);
+  }, []);
 
   // Check for due reminders
   const checkReminders = () => {
@@ -397,6 +418,11 @@ const TodoApp = () => {
   }, /*#__PURE__*/React.createElement(BarChart3, {
     className: `w-5 h-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`
   })), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setShowSettingsModal(true),
+    className: `p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`
+  }, /*#__PURE__*/React.createElement(Settings, {
+    className: `w-5 h-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`
+  })), /*#__PURE__*/React.createElement("button", {
     onClick: () => setDarkMode(!darkMode),
     className: `p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`
   }, darkMode ? '🌙' : '☀️'))), /*#__PURE__*/React.createElement("div", {
@@ -669,7 +695,141 @@ const TodoApp = () => {
     style: {
       width: `${stats.completionRate}%`
     }
-  })))))), /*#__PURE__*/React.createElement("button", {
+  })))))), showSettingsModal && /*#__PURE__*/React.createElement("div", {
+    className: "fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: `w-full ${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-t-3xl p-6 safe-bottom max-h-[90vh] overflow-y-auto`
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex justify-between items-center mb-6"
+  }, /*#__PURE__*/React.createElement("h2", {
+    className: `text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`
+  }, "Nastavitve"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setShowSettingsModal(false)
+  }, /*#__PURE__*/React.createElement(X, {
+    className: `w-6 h-6 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "space-y-4"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: `p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-blue-50'} border ${darkMode ? 'border-gray-600' : 'border-blue-200'}`
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-2 mb-3"
+  }, /*#__PURE__*/React.createElement(Mail, {
+    className: `w-5 h-5 ${darkMode ? 'text-blue-400' : 'text-blue-600'}`
+  }), /*#__PURE__*/React.createElement("h3", {
+    className: `font-semibold ${darkMode ? 'text-white' : 'text-gray-900'}`
+  }, "Dnevni email ob ", emailConfig.sendTime)), /*#__PURE__*/React.createElement("p", {
+    className: `text-sm mb-4 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`
+  }, "Vsak dan ob nastavljeni uri prejmete email s seznamom nalog."), /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center justify-between mb-4"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: `font-medium ${darkMode ? 'text-white' : 'text-gray-900'}`
+  }, "Omogo\u010Di dnevni email"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => {
+      const updated = {
+        ...emailConfig,
+        enabled: !emailConfig.enabled
+      };
+      setEmailConfig(updated);
+      saveEmailConfig(updated);
+    },
+    className: `w-14 h-8 rounded-full transition-colors relative ${emailConfig.enabled ? 'bg-blue-500' : darkMode ? 'bg-gray-600' : 'bg-gray-300'}`
+  }, /*#__PURE__*/React.createElement("span", {
+    className: `absolute top-1 w-6 h-6 bg-white rounded-full transition-transform shadow ${emailConfig.enabled ? 'translate-x-7' : 'translate-x-1'}`
+  }))), /*#__PURE__*/React.createElement("label", {
+    className: `block mb-1 text-sm font-medium ${darkMode ? 'text-gray-300' : 'text-gray-700'}`
+  }, "Email naslov"), /*#__PURE__*/React.createElement("input", {
+    type: "email",
+    value: emailConfig.recipientEmail,
+    onChange: e => {
+      const updated = {
+        ...emailConfig,
+        recipientEmail: e.target.value
+      };
+      setEmailConfig(updated);
+      saveEmailConfig(updated);
+    },
+    className: `w-full p-3 rounded-xl border mb-3 ${darkMode ? 'bg-gray-600 border-gray-500 text-white' : 'bg-white border-gray-200'}`
+  }), /*#__PURE__*/React.createElement("label", {
+    className: `block mb-1 text-sm font-medium ${darkMode ? 'text-gray-300' : 'text-gray-700'}`
+  }, "Ura po\u0161iljanja"), /*#__PURE__*/React.createElement("input", {
+    type: "time",
+    value: emailConfig.sendTime,
+    onChange: e => {
+      const updated = {
+        ...emailConfig,
+        sendTime: e.target.value
+      };
+      setEmailConfig(updated);
+      saveEmailConfig(updated);
+    },
+    className: `w-full p-3 rounded-xl border mb-3 ${darkMode ? 'bg-gray-600 border-gray-500 text-white' : 'bg-white border-gray-200'}`
+  })), /*#__PURE__*/React.createElement("div", {
+    className: `p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-yellow-50'} border ${darkMode ? 'border-gray-600' : 'border-yellow-200'}`
+  }, /*#__PURE__*/React.createElement("h3", {
+    className: `font-semibold mb-2 ${darkMode ? 'text-white' : 'text-gray-900'}`
+  }, "EmailJS nastavitve"), /*#__PURE__*/React.createElement("p", {
+    className: `text-sm mb-4 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`
+  }, "Za po\u0161iljanje e-po\u0161te potrebujete brezpla\u010Den ra\u010Dun na emailjs.com. Glejte EMAILJS-NAVODILA.md za podrobnosti."), /*#__PURE__*/React.createElement("label", {
+    className: `block mb-1 text-sm font-medium ${darkMode ? 'text-gray-300' : 'text-gray-700'}`
+  }, "Service ID"), /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    placeholder: "npr. service_abc123",
+    value: emailConfig.serviceId,
+    onChange: e => {
+      const updated = {
+        ...emailConfig,
+        serviceId: e.target.value
+      };
+      setEmailConfig(updated);
+      saveEmailConfig(updated);
+    },
+    className: `w-full p-3 rounded-xl border mb-3 ${darkMode ? 'bg-gray-600 border-gray-500 text-white' : 'bg-white border-gray-200'}`
+  }), /*#__PURE__*/React.createElement("label", {
+    className: `block mb-1 text-sm font-medium ${darkMode ? 'text-gray-300' : 'text-gray-700'}`
+  }, "Template ID"), /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    placeholder: "npr. template_xyz789",
+    value: emailConfig.templateId,
+    onChange: e => {
+      const updated = {
+        ...emailConfig,
+        templateId: e.target.value
+      };
+      setEmailConfig(updated);
+      saveEmailConfig(updated);
+    },
+    className: `w-full p-3 rounded-xl border mb-3 ${darkMode ? 'bg-gray-600 border-gray-500 text-white' : 'bg-white border-gray-200'}`
+  }), /*#__PURE__*/React.createElement("label", {
+    className: `block mb-1 text-sm font-medium ${darkMode ? 'text-gray-300' : 'text-gray-700'}`
+  }, "Public Key"), /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    placeholder: "npr. user_AbCdEfG123",
+    value: emailConfig.publicKey,
+    onChange: e => {
+      const updated = {
+        ...emailConfig,
+        publicKey: e.target.value
+      };
+      setEmailConfig(updated);
+      saveEmailConfig(updated);
+    },
+    className: `w-full p-3 rounded-xl border mb-3 ${darkMode ? 'bg-gray-600 border-gray-500 text-white' : 'bg-white border-gray-200'}`
+  }), /*#__PURE__*/React.createElement("div", {
+    className: `flex items-center gap-2 mb-3 p-2 rounded-lg ${isEmailConfigured(emailConfig) ? darkMode ? 'bg-green-900/30' : 'bg-green-100' : darkMode ? 'bg-red-900/30' : 'bg-red-100'}`
+  }, /*#__PURE__*/React.createElement("span", {
+    className: `text-sm ${isEmailConfigured(emailConfig) ? 'text-green-600' : 'text-red-600'}`
+  }, isEmailConfigured(emailConfig) ? '✅ EmailJS je nastavljen' : '❌ Manjkajo EmailJS podatki'))), /*#__PURE__*/React.createElement("button", {
+    onClick: async () => {
+      setEmailStatus('sending');
+      const result = await sendTestEmail(tasks, categories, emailConfig);
+      setEmailStatus(result.success ? 'success' : 'error');
+      setTimeout(() => setEmailStatus(''), 3000);
+    },
+    disabled: !isEmailConfigured(emailConfig) || emailStatus === 'sending',
+    className: `w-full py-4 rounded-xl font-semibold flex items-center justify-center gap-2 ${isEmailConfigured(emailConfig) ? 'bg-blue-500 text-white hover:bg-blue-600' : 'bg-gray-300 text-gray-500 cursor-not-allowed'}`
+  }, /*#__PURE__*/React.createElement(Send, {
+    className: "w-5 h-5"
+  }), emailStatus === 'sending' ? 'Pošiljam...' : emailStatus === 'success' ? '✅ Email poslan!' : emailStatus === 'error' ? '❌ Napaka pri pošiljanju' : 'Pošlji testni email')))), /*#__PURE__*/React.createElement("button", {
     onClick: () => setShowAddModal(true),
     className: "fixed bottom-24 right-6 w-16 h-16 bg-blue-500 text-white rounded-full shadow-2xl flex items-center justify-center z-40 hover:bg-blue-600 transition-all hover:scale-110"
   }, /*#__PURE__*/React.createElement(Plus, {
@@ -716,4 +876,4 @@ const TodoApp = () => {
       `));
 };
 // Render the app
-createRoot(document.getElementById('root')).render(React.createElement(TodoApp));
+createRoot(document.getElementById("root")).render(React.createElement(TodoApp));
