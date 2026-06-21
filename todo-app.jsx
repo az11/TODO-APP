@@ -1,5 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Bell, Plus, Search, Settings, CheckCircle2, Circle, Phone, Calendar, Clock, Tag, Trash2, Filter, BarChart3, Archive, Star, ChevronDown, X } from 'lucide-react';
+import { Bell, Plus, Search, Settings, CheckCircle2, Circle, Phone, Calendar, Clock, Tag, Trash2, Filter, BarChart3, Archive, Star, ChevronDown, X, Lock } from 'lucide-react';
+
+// Hash a string with SHA-256 so the password / security answer are never
+// stored in plain text in localStorage. Returns a hex string.
+const hashText = async (text) => {
+  const data = new TextEncoder().encode(text);
+  const buffer = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(buffer))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+};
 
 const TodoApp = () => {
   const [activeTab, setActiveTab] = useState('today');
@@ -12,6 +22,23 @@ const TodoApp = () => {
   const [filterPriority, setFilterPriority] = useState('all');
   const [darkMode, setDarkMode] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+
+  // App lock (PIN/password) state
+  const [appLock, setAppLock] = useState(null); // { passwordHash, securityQuestion, securityAnswerHash }
+  const [isLocked, setIsLocked] = useState(false);
+  const [showLockModal, setShowLockModal] = useState(false);
+  const [unlockInput, setUnlockInput] = useState('');
+  const [lockError, setLockError] = useState('');
+  const [forgotMode, setForgotMode] = useState(false); // reset flow on the lock screen
+  const [resetAnswer, setResetAnswer] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [lockForm, setLockForm] = useState({
+    current: '',
+    password: '',
+    confirm: '',
+    question: '',
+    answer: ''
+  });
 
   // New task form state
   const [newTask, setNewTask] = useState({
@@ -43,7 +70,14 @@ const TodoApp = () => {
     if (savedTasks) {
       setTasks(JSON.parse(savedTasks));
     }
-    
+
+    // Restore the app lock and lock the app until the user enters the password
+    const savedLock = localStorage.getItem('todoAppLock');
+    if (savedLock) {
+      setAppLock(JSON.parse(savedLock));
+      setIsLocked(true);
+    }
+
     // Check for due reminders every minute
     const intervalId = setInterval(checkReminders, 60000);
     return () => clearInterval(intervalId);
@@ -164,6 +198,106 @@ const TodoApp = () => {
   // Delete task
   const deleteTask = (id) => {
     setTasks(prev => prev.filter(task => task.id !== id));
+  };
+
+  // --- App lock / password reset ---
+
+  // Persist (or clear) the lock config in localStorage and state.
+  const persistLock = (config) => {
+    if (config) {
+      localStorage.setItem('todoAppLock', JSON.stringify(config));
+    } else {
+      localStorage.removeItem('todoAppLock');
+    }
+    setAppLock(config);
+  };
+
+  const resetLockForm = () => {
+    setLockForm({ current: '', password: '', confirm: '', question: '', answer: '' });
+    setLockError('');
+  };
+
+  // Set a new password / change an existing one (from the settings modal).
+  const handleSaveLock = async () => {
+    setLockError('');
+
+    // Changing an existing password requires the current one.
+    if (appLock) {
+      const currentHash = await hashText(lockForm.current);
+      if (currentHash !== appLock.passwordHash) {
+        setLockError('Napačno trenutno geslo.');
+        return;
+      }
+    }
+
+    if (lockForm.password.length < 4) {
+      setLockError('Geslo mora imeti vsaj 4 znake.');
+      return;
+    }
+    if (lockForm.password !== lockForm.confirm) {
+      setLockError('Gesli se ne ujemata.');
+      return;
+    }
+    if (!lockForm.question.trim() || !lockForm.answer.trim()) {
+      setLockError('Vnesi varnostno vprašanje in odgovor (za ponastavitev gesla).');
+      return;
+    }
+
+    persistLock({
+      passwordHash: await hashText(lockForm.password),
+      securityQuestion: lockForm.question.trim(),
+      securityAnswerHash: await hashText(lockForm.answer.trim().toLowerCase())
+    });
+    resetLockForm();
+    setShowLockModal(false);
+  };
+
+  // Remove the lock entirely (requires the current password).
+  const handleRemoveLock = async () => {
+    setLockError('');
+    const currentHash = await hashText(lockForm.current);
+    if (currentHash !== appLock.passwordHash) {
+      setLockError('Napačno trenutno geslo.');
+      return;
+    }
+    persistLock(null);
+    resetLockForm();
+    setShowLockModal(false);
+  };
+
+  // Unlock the app from the lock screen.
+  const handleUnlock = async () => {
+    const inputHash = await hashText(unlockInput);
+    if (inputHash === appLock.passwordHash) {
+      setIsLocked(false);
+      setUnlockInput('');
+      setLockError('');
+    } else {
+      setLockError('Napačno geslo.');
+    }
+  };
+
+  // Reset the password via the security question (the "forgot password" flow).
+  const handleResetPassword = async () => {
+    setLockError('');
+    const answerHash = await hashText(resetAnswer.trim().toLowerCase());
+    if (answerHash !== appLock.securityAnswerHash) {
+      setLockError('Napačen odgovor na varnostno vprašanje.');
+      return;
+    }
+    if (resetNewPassword.length < 4) {
+      setLockError('Novo geslo mora imeti vsaj 4 znake.');
+      return;
+    }
+
+    persistLock({ ...appLock, passwordHash: await hashText(resetNewPassword) });
+    // Successful reset also unlocks the app.
+    setIsLocked(false);
+    setForgotMode(false);
+    setResetAnswer('');
+    setResetNewPassword('');
+    setUnlockInput('');
+    setLockError('');
   };
 
   // Get filtered tasks
@@ -393,6 +527,88 @@ const TodoApp = () => {
     );
   };
 
+  // Lock screen — shown instead of the app while it is locked.
+  if (isLocked && appLock) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center p-6 ${darkMode ? 'bg-gray-900' : 'bg-gradient-to-br from-blue-50 to-indigo-100'}`}>
+        <div className={`w-full max-w-sm rounded-3xl p-6 shadow-xl ${darkMode ? 'bg-gray-800' : 'bg-white'}`}>
+          <div className="flex flex-col items-center mb-6">
+            <div className="w-16 h-16 rounded-full bg-blue-500 flex items-center justify-center mb-3">
+              <Lock className="w-8 h-8 text-white" />
+            </div>
+            <h2 className={`text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>
+              {forgotMode ? 'Ponastavi geslo' : 'Aplikacija zaklenjena'}
+            </h2>
+          </div>
+
+          {!forgotMode ? (
+            <div className="space-y-4">
+              <input
+                type="password"
+                inputMode="numeric"
+                placeholder="Vnesi geslo"
+                value={unlockInput}
+                onChange={(e) => { setUnlockInput(e.target.value); setLockError(''); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') handleUnlock(); }}
+                autoFocus
+                className={`w-full p-3 rounded-xl border text-center ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-gray-50 border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
+              />
+              {lockError && <p className="text-sm text-red-500 text-center">{lockError}</p>}
+              <button
+                onClick={handleUnlock}
+                className="w-full py-3 bg-blue-500 text-white rounded-xl font-semibold"
+              >
+                🔓 Odkleni
+              </button>
+              <button
+                onClick={() => { setForgotMode(true); setLockError(''); }}
+                className="w-full text-sm text-blue-500 font-medium"
+              >
+                Pozabljeno geslo?
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div>
+                <label className={`block mb-2 text-sm font-semibold ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                  {appLock.securityQuestion}
+                </label>
+                <input
+                  type="text"
+                  placeholder="Odgovor"
+                  value={resetAnswer}
+                  onChange={(e) => { setResetAnswer(e.target.value); setLockError(''); }}
+                  className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-gray-50 border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
+                />
+              </div>
+              <input
+                type="password"
+                inputMode="numeric"
+                placeholder="Novo geslo (vsaj 4 znake)"
+                value={resetNewPassword}
+                onChange={(e) => { setResetNewPassword(e.target.value); setLockError(''); }}
+                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-gray-50 border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
+              />
+              {lockError && <p className="text-sm text-red-500 text-center">{lockError}</p>}
+              <button
+                onClick={handleResetPassword}
+                className="w-full py-3 bg-blue-500 text-white rounded-xl font-semibold"
+              >
+                Ponastavi in odkleni
+              </button>
+              <button
+                onClick={() => { setForgotMode(false); setResetAnswer(''); setResetNewPassword(''); setLockError(''); }}
+                className="w-full text-sm text-blue-500 font-medium"
+              >
+                Nazaj na prijavo
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   const displayTasks = getTasksByTab();
   const stats = getStats();
 
@@ -415,6 +631,12 @@ const TodoApp = () => {
                 className={`p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`}
               >
                 <BarChart3 className={`w-5 h-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`} />
+              </button>
+              <button
+                onClick={() => { resetLockForm(); setShowLockModal(true); }}
+                className={`p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`}
+              >
+                <Lock className={`w-5 h-5 ${appLock ? 'text-blue-500' : darkMode ? 'text-gray-300' : 'text-gray-700'}`} />
               </button>
               <button
                 onClick={() => setDarkMode(!darkMode)}
@@ -715,6 +937,82 @@ const TodoApp = () => {
                   />
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lock Settings Modal */}
+      {showLockModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end">
+          <div className={`w-full ${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-t-3xl p-6 safe-bottom max-h-[90vh] overflow-y-auto`}>
+            <div className="flex justify-between items-center mb-6">
+              <h2 className={`text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>
+                🔒 {appLock ? 'Spremeni geslo' : 'Nastavi geslo'}
+              </h2>
+              <button onClick={() => { setShowLockModal(false); resetLockForm(); }}>
+                <X className={`w-6 h-6 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`} />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {appLock && (
+                <input
+                  type="password"
+                  placeholder="Trenutno geslo"
+                  value={lockForm.current}
+                  onChange={(e) => setLockForm({ ...lockForm, current: e.target.value })}
+                  className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
+                />
+              )}
+
+              <input
+                type="password"
+                placeholder={appLock ? 'Novo geslo (vsaj 4 znake)' : 'Geslo (vsaj 4 znake)'}
+                value={lockForm.password}
+                onChange={(e) => setLockForm({ ...lockForm, password: e.target.value })}
+                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
+              />
+              <input
+                type="password"
+                placeholder="Ponovi geslo"
+                value={lockForm.confirm}
+                onChange={(e) => setLockForm({ ...lockForm, confirm: e.target.value })}
+                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
+              />
+
+              <input
+                type="text"
+                placeholder="Varnostno vprašanje (npr. Ime hišnega ljubljenčka?)"
+                value={lockForm.question}
+                onChange={(e) => setLockForm({ ...lockForm, question: e.target.value })}
+                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
+              />
+              <input
+                type="text"
+                placeholder="Odgovor (za ponastavitev gesla)"
+                value={lockForm.answer}
+                onChange={(e) => setLockForm({ ...lockForm, answer: e.target.value })}
+                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
+              />
+
+              {lockError && <p className="text-sm text-red-500">{lockError}</p>}
+
+              <button
+                onClick={handleSaveLock}
+                className="w-full py-4 bg-blue-500 text-white rounded-xl font-semibold"
+              >
+                {appLock ? '💾 Shrani spremembe' : '🔒 Vklopi zaklep'}
+              </button>
+
+              {appLock && (
+                <button
+                  onClick={handleRemoveLock}
+                  className="w-full py-3 text-red-500 font-semibold"
+                >
+                  Odstrani zaklep
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -1,6 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Bell, Plus, Search, Settings, CheckCircle2, Circle, Phone, Calendar, Clock, Tag, Trash2, Filter, BarChart3, Archive, Star, ChevronDown, X } from 'lucide-react';
+import { Bell, Plus, Search, Settings, CheckCircle2, Circle, Phone, Calendar, Clock, Tag, Trash2, Filter, BarChart3, Archive, Star, ChevronDown, X, Lock } from 'lucide-react';
+
+// Hash a string with SHA-256 so the password / security answer are never
+// stored in plain text in localStorage. Returns a hex string.
+const hashText = async text => {
+  const data = new TextEncoder().encode(text);
+  const buffer = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+};
 const TodoApp = () => {
   const [activeTab, setActiveTab] = useState('today');
   const [tasks, setTasks] = useState([]);
@@ -12,6 +20,23 @@ const TodoApp = () => {
   const [filterPriority, setFilterPriority] = useState('all');
   const [darkMode, setDarkMode] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+
+  // App lock (PIN/password) state
+  const [appLock, setAppLock] = useState(null); // { passwordHash, securityQuestion, securityAnswerHash }
+  const [isLocked, setIsLocked] = useState(false);
+  const [showLockModal, setShowLockModal] = useState(false);
+  const [unlockInput, setUnlockInput] = useState('');
+  const [lockError, setLockError] = useState('');
+  const [forgotMode, setForgotMode] = useState(false); // reset flow on the lock screen
+  const [resetAnswer, setResetAnswer] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [lockForm, setLockForm] = useState({
+    current: '',
+    password: '',
+    confirm: '',
+    question: '',
+    answer: ''
+  });
 
   // New task form state
   const [newTask, setNewTask] = useState({
@@ -65,6 +90,13 @@ const TodoApp = () => {
     const savedTasks = localStorage.getItem('todoTasks');
     if (savedTasks) {
       setTasks(JSON.parse(savedTasks));
+    }
+
+    // Restore the app lock and lock the app until the user enters the password
+    const savedLock = localStorage.getItem('todoAppLock');
+    if (savedLock) {
+      setAppLock(JSON.parse(savedLock));
+      setIsLocked(true);
     }
 
     // Check for due reminders every minute
@@ -189,6 +221,111 @@ const TodoApp = () => {
   // Delete task
   const deleteTask = id => {
     setTasks(prev => prev.filter(task => task.id !== id));
+  };
+
+  // --- App lock / password reset ---
+
+  // Persist (or clear) the lock config in localStorage and state.
+  const persistLock = config => {
+    if (config) {
+      localStorage.setItem('todoAppLock', JSON.stringify(config));
+    } else {
+      localStorage.removeItem('todoAppLock');
+    }
+    setAppLock(config);
+  };
+  const resetLockForm = () => {
+    setLockForm({
+      current: '',
+      password: '',
+      confirm: '',
+      question: '',
+      answer: ''
+    });
+    setLockError('');
+  };
+
+  // Set a new password / change an existing one (from the settings modal).
+  const handleSaveLock = async () => {
+    setLockError('');
+
+    // Changing an existing password requires the current one.
+    if (appLock) {
+      const currentHash = await hashText(lockForm.current);
+      if (currentHash !== appLock.passwordHash) {
+        setLockError('Napačno trenutno geslo.');
+        return;
+      }
+    }
+    if (lockForm.password.length < 4) {
+      setLockError('Geslo mora imeti vsaj 4 znake.');
+      return;
+    }
+    if (lockForm.password !== lockForm.confirm) {
+      setLockError('Gesli se ne ujemata.');
+      return;
+    }
+    if (!lockForm.question.trim() || !lockForm.answer.trim()) {
+      setLockError('Vnesi varnostno vprašanje in odgovor (za ponastavitev gesla).');
+      return;
+    }
+    persistLock({
+      passwordHash: await hashText(lockForm.password),
+      securityQuestion: lockForm.question.trim(),
+      securityAnswerHash: await hashText(lockForm.answer.trim().toLowerCase())
+    });
+    resetLockForm();
+    setShowLockModal(false);
+  };
+
+  // Remove the lock entirely (requires the current password).
+  const handleRemoveLock = async () => {
+    setLockError('');
+    const currentHash = await hashText(lockForm.current);
+    if (currentHash !== appLock.passwordHash) {
+      setLockError('Napačno trenutno geslo.');
+      return;
+    }
+    persistLock(null);
+    resetLockForm();
+    setShowLockModal(false);
+  };
+
+  // Unlock the app from the lock screen.
+  const handleUnlock = async () => {
+    const inputHash = await hashText(unlockInput);
+    if (inputHash === appLock.passwordHash) {
+      setIsLocked(false);
+      setUnlockInput('');
+      setLockError('');
+    } else {
+      setLockError('Napačno geslo.');
+    }
+  };
+
+  // Reset the password via the security question (the "forgot password" flow).
+  const handleResetPassword = async () => {
+    setLockError('');
+    const answerHash = await hashText(resetAnswer.trim().toLowerCase());
+    if (answerHash !== appLock.securityAnswerHash) {
+      setLockError('Napačen odgovor na varnostno vprašanje.');
+      return;
+    }
+    if (resetNewPassword.length < 4) {
+      setLockError('Novo geslo mora imeti vsaj 4 znake.');
+      return;
+    }
+    persistLock({
+      ...appLock,
+      passwordHash: await hashText(resetNewPassword)
+    });
+    // Successful reset also unlocks the app.
+    setIsLocked(false);
+    setForgotMode(false);
+    setResetAnswer('');
+    setResetNewPassword('');
+    setUnlockInput('');
+    setLockError('');
   };
 
   // Get filtered tasks
@@ -377,6 +514,86 @@ const TodoApp = () => {
       className: "w-5 h-5"
     }))));
   };
+
+  // Lock screen — shown instead of the app while it is locked.
+  if (isLocked && appLock) {
+    return /*#__PURE__*/React.createElement("div", {
+      className: `min-h-screen flex items-center justify-center p-6 ${darkMode ? 'bg-gray-900' : 'bg-gradient-to-br from-blue-50 to-indigo-100'}`
+    }, /*#__PURE__*/React.createElement("div", {
+      className: `w-full max-w-sm rounded-3xl p-6 shadow-xl ${darkMode ? 'bg-gray-800' : 'bg-white'}`
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "flex flex-col items-center mb-6"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "w-16 h-16 rounded-full bg-blue-500 flex items-center justify-center mb-3"
+    }, /*#__PURE__*/React.createElement(Lock, {
+      className: "w-8 h-8 text-white"
+    })), /*#__PURE__*/React.createElement("h2", {
+      className: `text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`
+    }, forgotMode ? 'Ponastavi geslo' : 'Aplikacija zaklenjena')), !forgotMode ? /*#__PURE__*/React.createElement("div", {
+      className: "space-y-4"
+    }, /*#__PURE__*/React.createElement("input", {
+      type: "password",
+      inputMode: "numeric",
+      placeholder: "Vnesi geslo",
+      value: unlockInput,
+      onChange: e => {
+        setUnlockInput(e.target.value);
+        setLockError('');
+      },
+      onKeyDown: e => {
+        if (e.key === 'Enter') handleUnlock();
+      },
+      autoFocus: true,
+      className: `w-full p-3 rounded-xl border text-center ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-gray-50 border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
+    }), lockError && /*#__PURE__*/React.createElement("p", {
+      className: "text-sm text-red-500 text-center"
+    }, lockError), /*#__PURE__*/React.createElement("button", {
+      onClick: handleUnlock,
+      className: "w-full py-3 bg-blue-500 text-white rounded-xl font-semibold"
+    }, "\uD83D\uDD13 Odkleni"), /*#__PURE__*/React.createElement("button", {
+      onClick: () => {
+        setForgotMode(true);
+        setLockError('');
+      },
+      className: "w-full text-sm text-blue-500 font-medium"
+    }, "Pozabljeno geslo?")) : /*#__PURE__*/React.createElement("div", {
+      className: "space-y-4"
+    }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", {
+      className: `block mb-2 text-sm font-semibold ${darkMode ? 'text-gray-300' : 'text-gray-700'}`
+    }, appLock.securityQuestion), /*#__PURE__*/React.createElement("input", {
+      type: "text",
+      placeholder: "Odgovor",
+      value: resetAnswer,
+      onChange: e => {
+        setResetAnswer(e.target.value);
+        setLockError('');
+      },
+      className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-gray-50 border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
+    })), /*#__PURE__*/React.createElement("input", {
+      type: "password",
+      inputMode: "numeric",
+      placeholder: "Novo geslo (vsaj 4 znake)",
+      value: resetNewPassword,
+      onChange: e => {
+        setResetNewPassword(e.target.value);
+        setLockError('');
+      },
+      className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-gray-50 border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
+    }), lockError && /*#__PURE__*/React.createElement("p", {
+      className: "text-sm text-red-500 text-center"
+    }, lockError), /*#__PURE__*/React.createElement("button", {
+      onClick: handleResetPassword,
+      className: "w-full py-3 bg-blue-500 text-white rounded-xl font-semibold"
+    }, "Ponastavi in odkleni"), /*#__PURE__*/React.createElement("button", {
+      onClick: () => {
+        setForgotMode(false);
+        setResetAnswer('');
+        setResetNewPassword('');
+        setLockError('');
+      },
+      className: "w-full text-sm text-blue-500 font-medium"
+    }, "Nazaj na prijavo"))));
+  }
   const displayTasks = getTasksByTab();
   const stats = getStats();
   return /*#__PURE__*/React.createElement("div", {
@@ -396,6 +613,14 @@ const TodoApp = () => {
     className: `p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`
   }, /*#__PURE__*/React.createElement(BarChart3, {
     className: `w-5 h-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`
+  })), /*#__PURE__*/React.createElement("button", {
+    onClick: () => {
+      resetLockForm();
+      setShowLockModal(true);
+    },
+    className: `p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`
+  }, /*#__PURE__*/React.createElement(Lock, {
+    className: `w-5 h-5 ${appLock ? 'text-blue-500' : darkMode ? 'text-gray-300' : 'text-gray-700'}`
   })), /*#__PURE__*/React.createElement("button", {
     onClick: () => setDarkMode(!darkMode),
     className: `p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`
@@ -669,7 +894,77 @@ const TodoApp = () => {
     style: {
       width: `${stats.completionRate}%`
     }
-  })))))), /*#__PURE__*/React.createElement("button", {
+  })))))), showLockModal && /*#__PURE__*/React.createElement("div", {
+    className: "fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: `w-full ${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-t-3xl p-6 safe-bottom max-h-[90vh] overflow-y-auto`
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex justify-between items-center mb-6"
+  }, /*#__PURE__*/React.createElement("h2", {
+    className: `text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`
+  }, "\uD83D\uDD12 ", appLock ? 'Spremeni geslo' : 'Nastavi geslo'), /*#__PURE__*/React.createElement("button", {
+    onClick: () => {
+      setShowLockModal(false);
+      resetLockForm();
+    }
+  }, /*#__PURE__*/React.createElement(X, {
+    className: `w-6 h-6 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "space-y-4"
+  }, appLock && /*#__PURE__*/React.createElement("input", {
+    type: "password",
+    placeholder: "Trenutno geslo",
+    value: lockForm.current,
+    onChange: e => setLockForm({
+      ...lockForm,
+      current: e.target.value
+    }),
+    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
+  }), /*#__PURE__*/React.createElement("input", {
+    type: "password",
+    placeholder: appLock ? 'Novo geslo (vsaj 4 znake)' : 'Geslo (vsaj 4 znake)',
+    value: lockForm.password,
+    onChange: e => setLockForm({
+      ...lockForm,
+      password: e.target.value
+    }),
+    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
+  }), /*#__PURE__*/React.createElement("input", {
+    type: "password",
+    placeholder: "Ponovi geslo",
+    value: lockForm.confirm,
+    onChange: e => setLockForm({
+      ...lockForm,
+      confirm: e.target.value
+    }),
+    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
+  }), /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    placeholder: "Varnostno vpra\u0161anje (npr. Ime hi\u0161nega ljubljen\u010Dka?)",
+    value: lockForm.question,
+    onChange: e => setLockForm({
+      ...lockForm,
+      question: e.target.value
+    }),
+    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
+  }), /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    placeholder: "Odgovor (za ponastavitev gesla)",
+    value: lockForm.answer,
+    onChange: e => setLockForm({
+      ...lockForm,
+      answer: e.target.value
+    }),
+    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
+  }), lockError && /*#__PURE__*/React.createElement("p", {
+    className: "text-sm text-red-500"
+  }, lockError), /*#__PURE__*/React.createElement("button", {
+    onClick: handleSaveLock,
+    className: "w-full py-4 bg-blue-500 text-white rounded-xl font-semibold"
+  }, appLock ? '💾 Shrani spremembe' : '🔒 Vklopi zaklep'), appLock && /*#__PURE__*/React.createElement("button", {
+    onClick: handleRemoveLock,
+    className: "w-full py-3 text-red-500 font-semibold"
+  }, "Odstrani zaklep")))), /*#__PURE__*/React.createElement("button", {
     onClick: () => setShowAddModal(true),
     className: "fixed bottom-24 right-6 w-16 h-16 bg-blue-500 text-white rounded-full shadow-2xl flex items-center justify-center z-40 hover:bg-blue-600 transition-all hover:scale-110"
   }, /*#__PURE__*/React.createElement(Plus, {
