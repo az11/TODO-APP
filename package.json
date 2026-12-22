@@ -1,7 +1,7 @@
 {
   "name": "todo-app",
   "version": "1.0.0",
-  "description": "TODO APP FOR TASKS",
+  "description": "SIMULATOR TRGOVANJA NA BORZI",
   "main": "service-worker.js",
   "scripts": {
     "test": "vitest run",

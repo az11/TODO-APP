@@ -1,719 +1,385 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Bell, Plus, Search, Settings, CheckCircle2, Circle, Phone, Calendar, Clock, Tag, Trash2, Filter, BarChart3, Archive, Star, ChevronDown, X } from 'lucide-react';
-const TodoApp = () => {
-  const [activeTab, setActiveTab] = useState('today');
-  const [tasks, setTasks] = useState([]);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showFilterModal, setShowFilterModal] = useState(false);
-  const [showStatsModal, setShowStatsModal] = useState(false);
+import { ArrowDownRight, ArrowUpRight, BarChart3, BriefcaseBusiness, DollarSign, History, RefreshCw, Search, ShieldAlert, TrendingUp, Wallet } from 'lucide-react';
+const STARTING_CASH = 10000;
+const initialMarket = [{
+  symbol: 'AAPL',
+  name: 'Apple Inc.',
+  sector: 'Tehnologija',
+  price: 203.14,
+  change: 1.24
+}, {
+  symbol: 'MSFT',
+  name: 'Microsoft',
+  sector: 'Tehnologija',
+  price: 491.32,
+  change: 0.86
+}, {
+  symbol: 'TSLA',
+  name: 'Tesla',
+  sector: 'Avtomobili',
+  price: 184.72,
+  change: -2.18
+}, {
+  symbol: 'NVDA',
+  name: 'NVIDIA',
+  sector: 'Polprevodniki',
+  price: 126.58,
+  change: 3.42
+}, {
+  symbol: 'AMZN',
+  name: 'Amazon',
+  sector: 'Potrošnja',
+  price: 187.23,
+  change: -0.43
+}, {
+  symbol: 'GOOGL',
+  name: 'Alphabet',
+  sector: 'Komunikacije',
+  price: 176.11,
+  change: 1.03
+}];
+const formatMoney = value => new Intl.NumberFormat('sl-SI', {
+  style: 'currency',
+  currency: 'USD'
+}).format(value);
+const formatShares = value => Number(value).toLocaleString('sl-SI', {
+  maximumFractionDigits: 6
+});
+const TradingApp = () => {
+  const [stocks, setStocks] = useState(initialMarket);
+  const [cash, setCash] = useState(STARTING_CASH);
+  const [portfolio, setPortfolio] = useState({});
+  const [transactions, setTransactions] = useState([]);
+  const [selectedSymbol, setSelectedSymbol] = useState(initialMarket[0].symbol);
+  const [quantity, setQuantity] = useState('1');
+  const [orderType, setOrderType] = useState('buy');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterCategory, setFilterCategory] = useState('all');
-  const [filterPriority, setFilterPriority] = useState('all');
-  const [darkMode, setDarkMode] = useState(false);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
-
-  // New task form state
-  const [newTask, setNewTask] = useState({
-    title: '',
-    category: 'work',
-    priority: 'medium',
-    dueDate: '',
-    dueTime: '',
-    estimatedTime: '',
-    notes: '',
-    recurring: 'none',
-    reminderTime: '15min',
-    type: 'task' // task or call
-  });
-
-  // Categories
-  const categories = [{
-    id: 'work',
-    label: 'Delo',
-    color: 'bg-blue-500',
-    icon: '💼'
-  }, {
-    id: 'personal',
-    label: 'Osebno',
-    color: 'bg-green-500',
-    icon: '🏠'
-  }, {
-    id: 'shopping',
-    label: 'Nakupi',
-    color: 'bg-purple-500',
-    icon: '🛒'
-  }, {
-    id: 'health',
-    label: 'Zdravje',
-    color: 'bg-red-500',
-    icon: '❤️'
-  }, {
-    id: 'finance',
-    label: 'Finance',
-    color: 'bg-yellow-500',
-    icon: '💰'
-  }, {
-    id: 'other',
-    label: 'Ostalo',
-    color: 'bg-gray-500',
-    icon: '📌'
-  }];
-
-  // Load tasks from localStorage on mount
+  const [message, setMessage] = useState('');
   useEffect(() => {
-    const savedTasks = localStorage.getItem('todoTasks');
-    if (savedTasks) {
-      setTasks(JSON.parse(savedTasks));
+    const savedState = localStorage.getItem('tradingAppState');
+    if (savedState) {
+      const parsed = JSON.parse(savedState);
+      setCash(parsed.cash ?? STARTING_CASH);
+      setPortfolio(parsed.portfolio ?? {});
+      setTransactions(parsed.transactions ?? []);
+      setStocks(parsed.stocks ?? initialMarket);
     }
-
-    // Check for due reminders every minute
-    const intervalId = setInterval(checkReminders, 60000);
-    return () => clearInterval(intervalId);
   }, []);
-
-  // Save tasks to localStorage whenever they change
   useEffect(() => {
-    localStorage.setItem('todoTasks', JSON.stringify(tasks));
-  }, [tasks]);
-
-  // Check for due reminders
-  const checkReminders = () => {
-    const now = new Date();
-    tasks.forEach(task => {
-      if (!task.completed && task.dueDate && task.dueTime && notificationsEnabled) {
-        const taskDateTime = new Date(`${task.dueDate}T${task.dueTime}`);
-        const timeDiff = taskDateTime - now;
-
-        // Remind based on user preference
-        let reminderMs = 0;
-        switch (task.reminderTime) {
-          case '15min':
-            reminderMs = 15 * 60 * 1000;
-            break;
-          case '1hour':
-            reminderMs = 60 * 60 * 1000;
-            break;
-          case '1day':
-            reminderMs = 24 * 60 * 60 * 1000;
-            break;
-        }
-        if (timeDiff > 0 && timeDiff <= reminderMs && !task.reminded) {
-          playNotificationSound();
-          showNotification(task);
-          // Mark as reminded
-          setTasks(prev => prev.map(t => t.id === task.id ? {
-            ...t,
-            reminded: true
-          } : t));
-        }
+    localStorage.setItem('tradingAppState', JSON.stringify({
+      cash,
+      portfolio,
+      transactions,
+      stocks
+    }));
+  }, [cash, portfolio, transactions, stocks]);
+  const selectedStock = stocks.find(stock => stock.symbol === selectedSymbol) ?? stocks[0];
+  const filteredStocks = stocks.filter(stock => `${stock.symbol} ${stock.name} ${stock.sector}`.toLowerCase().includes(searchQuery.toLowerCase()));
+  const holdingsValue = useMemo(() => {
+    return Object.entries(portfolio).reduce((sum, [symbol, holding]) => {
+      const stock = stocks.find(item => item.symbol === symbol);
+      return sum + (stock ? stock.price * holding.shares : 0);
+    }, 0);
+  }, [portfolio, stocks]);
+  const investedCost = Object.values(portfolio).reduce((sum, holding) => sum + holding.averagePrice * holding.shares, 0);
+  const totalValue = cash + holdingsValue;
+  const totalReturn = holdingsValue - investedCost;
+  const totalReturnPercent = investedCost > 0 ? totalReturn / investedCost * 100 : 0;
+  const refreshMarket = () => {
+    setStocks(currentStocks => currentStocks.map(stock => {
+      const movement = (Math.random() - 0.47) * 4;
+      const nextPrice = Math.max(1, stock.price * (1 + movement / 100));
+      return {
+        ...stock,
+        price: Number(nextPrice.toFixed(2)),
+        change: Number(movement.toFixed(2))
+      };
+    }));
+    setMessage('Tržne cene so osvežene s simuliranimi premiki.');
+  };
+  const placeOrder = () => {
+    const shares = Number(quantity);
+    if (!selectedStock || !Number.isFinite(shares) || shares <= 0) {
+      setMessage('Vnesi veljavno količino delnic.');
+      return;
+    }
+    const orderValue = shares * selectedStock.price;
+    const currentHolding = portfolio[selectedStock.symbol] ?? {
+      shares: 0,
+      averagePrice: 0
+    };
+    if (orderType === 'buy') {
+      if (orderValue > cash) {
+        setMessage('Nimaš dovolj denarja za ta nakup.');
+        return;
       }
+      const newShares = currentHolding.shares + shares;
+      const newAverage = (currentHolding.averagePrice * currentHolding.shares + orderValue) / newShares;
+      setCash(currentCash => currentCash - orderValue);
+      setPortfolio(currentPortfolio => ({
+        ...currentPortfolio,
+        [selectedStock.symbol]: {
+          shares: newShares,
+          averagePrice: newAverage
+        }
+      }));
+      recordTransaction('Nakup', shares, selectedStock, orderValue);
+      setMessage(`Kupljeno: ${formatShares(shares)} ${selectedStock.symbol}.`);
+      return;
+    }
+    if (shares > currentHolding.shares) {
+      setMessage('Ne moreš prodati več delnic, kot jih imaš v portfelju.');
+      return;
+    }
+    const remainingShares = currentHolding.shares - shares;
+    setCash(currentCash => currentCash + orderValue);
+    setPortfolio(currentPortfolio => {
+      const nextPortfolio = {
+        ...currentPortfolio
+      };
+      if (remainingShares <= 0.000001) {
+        delete nextPortfolio[selectedStock.symbol];
+      } else {
+        nextPortfolio[selectedStock.symbol] = {
+          ...currentHolding,
+          shares: remainingShares
+        };
+      }
+      return nextPortfolio;
     });
+    recordTransaction('Prodaja', shares, selectedStock, orderValue);
+    setMessage(`Prodano: ${formatShares(shares)} ${selectedStock.symbol}.`);
   };
-
-  // Play notification sound
-  const playNotificationSound = () => {
-    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-    const oscillator = audioContext.createOscillator();
-    const gainNode = audioContext.createGain();
-    oscillator.connect(gainNode);
-    gainNode.connect(audioContext.destination);
-    oscillator.frequency.value = 800;
-    oscillator.type = 'sine';
-    gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
-    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
-    oscillator.start(audioContext.currentTime);
-    oscillator.stop(audioContext.currentTime + 0.5);
-
-    // Vibrate if supported (iOS Safari partial support)
-    if (navigator.vibrate) {
-      navigator.vibrate([200, 100, 200]);
-    }
-  };
-
-  // Show notification
-  const showNotification = task => {
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification('Opomnik za nalogo', {
-        body: task.title,
-        icon: '✅',
-        badge: '✅'
-      });
-    }
-  };
-
-  // Request notification permission
-  useEffect(() => {
-    if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission();
-    }
-  }, []);
-
-  // Add new task
-  const addTask = () => {
-    if (!newTask.title.trim()) return;
-    const task = {
+  const recordTransaction = (type, shares, stock, value) => {
+    setTransactions(currentTransactions => [{
       id: Date.now(),
-      ...newTask,
-      completed: false,
-      createdAt: new Date().toISOString(),
-      reminded: false
-    };
-    setTasks(prev => [task, ...prev]);
-    setNewTask({
-      title: '',
-      category: 'work',
-      priority: 'medium',
-      dueDate: '',
-      dueTime: '',
-      estimatedTime: '',
-      notes: '',
-      recurring: 'none',
-      reminderTime: '15min',
-      type: 'task'
-    });
-    setShowAddModal(false);
-    playNotificationSound();
+      type,
+      symbol: stock.symbol,
+      shares,
+      price: stock.price,
+      value,
+      createdAt: new Date().toISOString()
+    }, ...currentTransactions].slice(0, 12));
   };
-
-  // Toggle task completion
-  const toggleComplete = id => {
-    setTasks(prev => prev.map(task => task.id === id ? {
-      ...task,
-      completed: !task.completed,
-      completedAt: !task.completed ? new Date().toISOString() : null
-    } : task));
-    playNotificationSound();
+  const resetSimulator = () => {
+    setCash(STARTING_CASH);
+    setPortfolio({});
+    setTransactions([]);
+    setStocks(initialMarket);
+    setMessage('Simulator je ponastavljen na začetno stanje.');
   };
-
-  // Delete task
-  const deleteTask = id => {
-    setTasks(prev => prev.filter(task => task.id !== id));
-  };
-
-  // Get filtered tasks
-  const getFilteredTasks = () => {
-    let filtered = tasks.filter(task => {
-      // Search filter
-      if (searchQuery && !task.title.toLowerCase().includes(searchQuery.toLowerCase())) {
-        return false;
-      }
-
-      // Category filter
-      if (filterCategory !== 'all' && task.category !== filterCategory) {
-        return false;
-      }
-
-      // Priority filter
-      if (filterPriority !== 'all' && task.priority !== filterPriority) {
-        return false;
-      }
-      return true;
-    });
-    return filtered;
-  };
-
-  // Get tasks by tab
-  const getTasksByTab = () => {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const weekEnd = new Date(today);
-    weekEnd.setDate(today.getDate() + 7);
-    let filtered = getFilteredTasks();
-    switch (activeTab) {
-      case 'today':
-        // Top 3 tasks for today
-        return filtered.filter(task => !task.completed).filter(task => {
-          if (!task.dueDate) return true;
-          const taskDate = new Date(task.dueDate);
-          return taskDate <= today;
-        }).sort((a, b) => {
-          const priorityOrder = {
-            high: 0,
-            medium: 1,
-            low: 2
-          };
-          return priorityOrder[a.priority] - priorityOrder[b.priority];
-        }).slice(0, 3);
-      case 'week':
-        // Tasks for this week
-        return filtered.filter(task => !task.completed).filter(task => {
-          if (!task.dueDate) return true;
-          const taskDate = new Date(task.dueDate);
-          return taskDate >= today && taskDate < weekEnd;
-        }).sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
-      case 'upcoming':
-        // Tasks beyond this week
-        return filtered.filter(task => !task.completed).filter(task => {
-          if (!task.dueDate) return true;
-          const taskDate = new Date(task.dueDate);
-          return taskDate >= weekEnd;
-        }).sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
-      case 'calls':
-        // Phone calls
-        return filtered.filter(task => !task.completed && task.type === 'call').sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
-      case 'archive':
-        // Completed tasks
-        return filtered.filter(task => task.completed).sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt));
-      default:
-        return filtered;
-    }
-  };
-
-  // Get statistics
-  const getStats = () => {
-    const total = tasks.length;
-    const completed = tasks.filter(t => t.completed).length;
-    const pending = total - completed;
-    const todayCompleted = tasks.filter(t => {
-      if (!t.completed || !t.completedAt) return false;
-      const completedDate = new Date(t.completedAt);
-      const today = new Date();
-      return completedDate.toDateString() === today.toDateString();
-    }).length;
-    const completionRate = total > 0 ? Math.round(completed / total * 100) : 0;
-    return {
-      total,
-      completed,
-      pending,
-      todayCompleted,
-      completionRate
-    };
-  };
-
-  // Get category from ID
-  const getCategoryInfo = categoryId => {
-    return categories.find(c => c.id === categoryId) || categories[categories.length - 1];
-  };
-
-  // Priority badge
-  const PriorityBadge = ({
-    priority
-  }) => {
-    const colors = {
-      high: 'bg-red-500',
-      medium: 'bg-yellow-500',
-      low: 'bg-green-500'
-    };
-    const labels = {
-      high: 'Visoka',
-      medium: 'Srednja',
-      low: 'Nizka'
-    };
-    return /*#__PURE__*/React.createElement("span", {
-      className: `px-2 py-1 rounded-full text-xs ${colors[priority]} text-white`
-    }, labels[priority]);
-  };
-
-  // Task item component
-  const TaskItem = ({
-    task
-  }) => {
-    const category = getCategoryInfo(task.category);
-    const [touchStart, setTouchStart] = useState(0);
-    const [touchEnd, setTouchEnd] = useState(0);
-    const handleTouchStart = e => {
-      setTouchStart(e.targetTouches[0].clientX);
-    };
-    const handleTouchMove = e => {
-      setTouchEnd(e.targetTouches[0].clientX);
-    };
-    const handleTouchEnd = () => {
-      if (touchStart - touchEnd > 75) {
-        // Swiped left - delete
-        deleteTask(task.id);
-      }
-      if (touchEnd - touchStart > 75) {
-        // Swiped right - complete
-        toggleComplete(task.id);
-      }
-    };
-    return /*#__PURE__*/React.createElement("div", {
-      className: `p-4 rounded-xl mb-3 ${darkMode ? 'bg-gray-800' : 'bg-white'} shadow-sm border ${darkMode ? 'border-gray-700' : 'border-gray-100'} transition-all`,
-      onTouchStart: handleTouchStart,
-      onTouchMove: handleTouchMove,
-      onTouchEnd: handleTouchEnd
-    }, /*#__PURE__*/React.createElement("div", {
-      className: "flex items-start gap-3"
-    }, /*#__PURE__*/React.createElement("button", {
-      onClick: () => toggleComplete(task.id),
-      className: "mt-1 flex-shrink-0"
-    }, task.completed ? /*#__PURE__*/React.createElement(CheckCircle2, {
-      className: "w-6 h-6 text-green-500"
-    }) : /*#__PURE__*/React.createElement(Circle, {
-      className: "w-6 h-6 text-gray-400"
-    })), /*#__PURE__*/React.createElement("div", {
-      className: "flex-1 min-w-0"
-    }, /*#__PURE__*/React.createElement("div", {
-      className: "flex items-center gap-2 mb-1"
-    }, /*#__PURE__*/React.createElement("span", {
-      className: "text-lg"
-    }, category.icon), /*#__PURE__*/React.createElement("h3", {
-      className: `font-semibold ${task.completed ? 'line-through text-gray-400' : darkMode ? 'text-white' : 'text-gray-900'}`
-    }, task.title), task.type === 'call' && /*#__PURE__*/React.createElement(Phone, {
-      className: "w-4 h-4 text-blue-500"
-    })), task.notes && /*#__PURE__*/React.createElement("p", {
-      className: `text-sm mb-2 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`
-    }, task.notes), /*#__PURE__*/React.createElement("div", {
-      className: "flex flex-wrap gap-2 items-center"
-    }, /*#__PURE__*/React.createElement(PriorityBadge, {
-      priority: task.priority
-    }), /*#__PURE__*/React.createElement("span", {
-      className: `text-xs ${darkMode ? 'text-gray-400' : 'text-gray-500'}`
-    }, category.label), task.dueDate && /*#__PURE__*/React.createElement("span", {
-      className: `text-xs flex items-center gap-1 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`
-    }, /*#__PURE__*/React.createElement(Calendar, {
-      className: "w-3 h-3"
-    }), new Date(task.dueDate).toLocaleDateString('sl-SI')), task.dueTime && /*#__PURE__*/React.createElement("span", {
-      className: `text-xs flex items-center gap-1 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`
-    }, /*#__PURE__*/React.createElement(Clock, {
-      className: "w-3 h-3"
-    }), task.dueTime), task.estimatedTime && /*#__PURE__*/React.createElement("span", {
-      className: `text-xs ${darkMode ? 'text-gray-400' : 'text-gray-500'}`
-    }, "\u23F1\uFE0F ", task.estimatedTime, " min"))), /*#__PURE__*/React.createElement("button", {
-      onClick: () => deleteTask(task.id),
-      className: "flex-shrink-0 text-red-500 hover:text-red-600"
-    }, /*#__PURE__*/React.createElement(Trash2, {
-      className: "w-5 h-5"
-    }))));
-  };
-  const displayTasks = getTasksByTab();
-  const stats = getStats();
   return /*#__PURE__*/React.createElement("div", {
-    className: `min-h-screen ${darkMode ? 'bg-gray-900' : 'bg-gradient-to-br from-blue-50 to-indigo-100'} pb-24`
+    className: "min-h-screen bg-slate-950 text-white"
+  }, /*#__PURE__*/React.createElement("header", {
+    className: "bg-gradient-to-br from-emerald-500 via-sky-500 to-indigo-700 px-5 pb-8 pt-6 shadow-2xl"
   }, /*#__PURE__*/React.createElement("div", {
-    className: `${darkMode ? 'bg-gray-800' : 'bg-white'} shadow-lg sticky top-0 z-10`
+    className: "mx-auto max-w-6xl"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "p-4 safe-top"
+    className: "mb-8 flex items-center justify-between gap-4"
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("p", {
+    className: "text-sm font-semibold uppercase tracking-[0.3em] text-emerald-100"
+  }, "Borza demo"), /*#__PURE__*/React.createElement("h1", {
+    className: "mt-2 text-4xl font-black"
+  }, "Aplikacija za trgovanje"), /*#__PURE__*/React.createElement("p", {
+    className: "mt-2 max-w-2xl text-sky-50"
+  }, "Simuliraj nakupe in prodaje delnic, spremljaj portfelj ter se u\u010Di upravljanja tveganj brez pravega denarja.")), /*#__PURE__*/React.createElement("button", {
+    onClick: refreshMarket,
+    className: "rounded-2xl bg-white/15 p-4 backdrop-blur transition hover:bg-white/25",
+    "aria-label": "Osve\u017Ei trg"
+  }, /*#__PURE__*/React.createElement(RefreshCw, {
+    className: "h-7 w-7"
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "grid gap-4 md:grid-cols-4"
+  }, /*#__PURE__*/React.createElement(MetricCard, {
+    icon: /*#__PURE__*/React.createElement(Wallet, null),
+    label: "Gotovina",
+    value: formatMoney(cash)
+  }), /*#__PURE__*/React.createElement(MetricCard, {
+    icon: /*#__PURE__*/React.createElement(BriefcaseBusiness, null),
+    label: "Vrednost delnic",
+    value: formatMoney(holdingsValue)
+  }), /*#__PURE__*/React.createElement(MetricCard, {
+    icon: /*#__PURE__*/React.createElement(DollarSign, null),
+    label: "Skupna vrednost",
+    value: formatMoney(totalValue)
+  }), /*#__PURE__*/React.createElement(MetricCard, {
+    icon: /*#__PURE__*/React.createElement(TrendingUp, null),
+    label: "Donos",
+    value: `${formatMoney(totalReturn)} (${totalReturnPercent.toFixed(2)}%)`,
+    positive: totalReturn >= 0
+  })))), /*#__PURE__*/React.createElement("main", {
+    className: "mx-auto grid max-w-6xl gap-6 px-5 py-6 lg:grid-cols-[1.2fr_0.8fr]"
+  }, /*#__PURE__*/React.createElement("section", {
+    className: "space-y-6"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-between items-center mb-4"
-  }, /*#__PURE__*/React.createElement("h1", {
-    className: `text-2xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`
-  }, activeTab === 'today' && '⭐ Danes - Top 3', activeTab === 'week' && '📅 Ta teden', activeTab === 'upcoming' && '🔮 Prihodnje', activeTab === 'calls' && '📞 Klici', activeTab === 'archive' && '📦 Arhiv'), /*#__PURE__*/React.createElement("div", {
-    className: "flex gap-2"
-  }, /*#__PURE__*/React.createElement("button", {
-    onClick: () => setShowStatsModal(true),
-    className: `p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`
+    className: "rounded-3xl border border-white/10 bg-white/5 p-5 shadow-xl"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+  }, /*#__PURE__*/React.createElement("h2", {
+    className: "flex items-center gap-2 text-2xl font-bold"
   }, /*#__PURE__*/React.createElement(BarChart3, {
-    className: `w-5 h-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`
-  })), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setDarkMode(!darkMode),
-    className: `p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`
-  }, darkMode ? '🌙' : '☀️'))), /*#__PURE__*/React.createElement("div", {
-    className: "relative mb-3"
+    className: "text-emerald-300"
+  }), " Trg"), /*#__PURE__*/React.createElement("div", {
+    className: "relative"
   }, /*#__PURE__*/React.createElement(Search, {
-    className: `absolute left-3 top-3 w-5 h-5 ${darkMode ? 'text-gray-400' : 'text-gray-400'}`
+    className: "absolute left-3 top-3 h-5 w-5 text-slate-400"
   }), /*#__PURE__*/React.createElement("input", {
-    type: "text",
-    placeholder: "Iskanje nalog...",
     value: searchQuery,
-    onChange: e => setSearchQuery(e.target.value),
-    className: `w-full pl-10 pr-4 py-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-gray-50 border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "flex gap-2"
-  }, /*#__PURE__*/React.createElement("button", {
-    onClick: () => setShowFilterModal(true),
-    className: `flex-1 py-2 px-4 rounded-lg flex items-center justify-center gap-2 ${darkMode ? 'bg-gray-700' : 'bg-blue-500'} text-white`
-  }, /*#__PURE__*/React.createElement(Filter, {
-    className: "w-4 h-4"
-  }), "Filter"), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setActiveTab('archive'),
-    className: `py-2 px-4 rounded-lg flex items-center gap-2 ${darkMode ? 'bg-gray-700' : 'bg-gray-200'} ${darkMode ? 'text-white' : 'text-gray-700'}`
-  }, /*#__PURE__*/React.createElement(Archive, {
-    className: "w-4 h-4"
-  }), "Arhiv")))), /*#__PURE__*/React.createElement("div", {
-    className: "p-4"
-  }, activeTab === 'today' && /*#__PURE__*/React.createElement("div", {
-    className: `mb-4 p-4 rounded-xl ${darkMode ? 'bg-yellow-900/20 border border-yellow-700' : 'bg-yellow-50 border border-yellow-200'}`
-  }, /*#__PURE__*/React.createElement("p", {
-    className: `text-sm ${darkMode ? 'text-yellow-300' : 'text-yellow-800'}`
-  }, "\uD83D\uDCAA ", /*#__PURE__*/React.createElement("strong", null, "Focus Mode:"), " Osredoto\u010Di se na 3 najpomembnej\u0161e naloge danes!")), displayTasks.length === 0 ? /*#__PURE__*/React.createElement("div", {
-    className: `text-center py-12 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`
-  }, /*#__PURE__*/React.createElement("p", {
-    className: "text-6xl mb-4"
-  }, "\u2728"), /*#__PURE__*/React.createElement("p", {
-    className: "text-lg"
-  }, "Ni nalog za prikaz"), /*#__PURE__*/React.createElement("p", {
-    className: "text-sm mt-2"
-  }, "Dodaj novo nalogo z gumbom +")) : /*#__PURE__*/React.createElement("div", null, displayTasks.map(task => /*#__PURE__*/React.createElement(TaskItem, {
-    key: task.id,
-    task: task
-  })))), showAddModal && /*#__PURE__*/React.createElement("div", {
-    className: "fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: `w-full ${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-t-3xl p-6 safe-bottom max-h-[90vh] overflow-y-auto`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-between items-center mb-6"
-  }, /*#__PURE__*/React.createElement("h2", {
-    className: `text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`
-  }, "Nova naloga"), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setShowAddModal(false)
-  }, /*#__PURE__*/React.createElement(X, {
-    className: `w-6 h-6 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`
+    onChange: event => setSearchQuery(event.target.value),
+    placeholder: "I\u0161\u010Di simbol ali podjetje",
+    className: "w-full rounded-2xl border border-white/10 bg-slate-900 py-3 pl-10 pr-4 outline-none ring-emerald-400 focus:ring-2 sm:w-72"
   }))), /*#__PURE__*/React.createElement("div", {
+    className: "grid gap-3 md:grid-cols-2"
+  }, filteredStocks.map(stock => /*#__PURE__*/React.createElement("button", {
+    key: stock.symbol,
+    onClick: () => setSelectedSymbol(stock.symbol),
+    className: `rounded-2xl border p-4 text-left transition hover:-translate-y-1 hover:bg-white/10 ${selectedSymbol === stock.symbol ? 'border-emerald-300 bg-emerald-400/10' : 'border-white/10 bg-slate-900/80'}`
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-start justify-between gap-3"
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "text-xl font-black"
+  }, stock.symbol), /*#__PURE__*/React.createElement("div", {
+    className: "text-sm text-slate-300"
+  }, stock.name), /*#__PURE__*/React.createElement("div", {
+    className: "mt-2 text-xs uppercase tracking-wider text-slate-500"
+  }, stock.sector)), /*#__PURE__*/React.createElement("div", {
+    className: "text-right"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "text-lg font-bold"
+  }, formatMoney(stock.price)), /*#__PURE__*/React.createElement("div", {
+    className: `mt-1 flex items-center justify-end gap-1 text-sm font-semibold ${stock.change >= 0 ? 'text-emerald-300' : 'text-red-300'}`
+  }, stock.change >= 0 ? /*#__PURE__*/React.createElement(ArrowUpRight, {
+    className: "h-4 w-4"
+  }) : /*#__PURE__*/React.createElement(ArrowDownRight, {
+    className: "h-4 w-4"
+  }), stock.change.toFixed(2), "%"))))))), /*#__PURE__*/React.createElement("div", {
+    className: "rounded-3xl border border-amber-300/30 bg-amber-300/10 p-5 text-amber-50"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-3"
+  }, /*#__PURE__*/React.createElement(ShieldAlert, {
+    className: "mt-1 h-6 w-6 flex-shrink-0"
+  }), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "Opozorilo:"), " aplikacija je izobra\u017Eevalni simulator in ne izvaja pravih naro\u010Dil. Pred resni\u010Dnim vlaganjem preveri stro\u0161ke, davke, likvidnost in tveganje izgube kapitala.")))), /*#__PURE__*/React.createElement("aside", {
+    className: "space-y-6"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rounded-3xl border border-white/10 bg-white/5 p-5 shadow-xl"
+  }, /*#__PURE__*/React.createElement("h2", {
+    className: "mb-4 text-2xl font-bold"
+  }, "Novo naro\u010Dilo"), /*#__PURE__*/React.createElement("div", {
     className: "space-y-4"
-  }, /*#__PURE__*/React.createElement("input", {
-    type: "text",
-    placeholder: "Naslov naloge *",
-    value: newTask.title,
-    onChange: e => setNewTask({
-      ...newTask,
-      title: e.target.value
-    }),
-    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
-  }), /*#__PURE__*/React.createElement("select", {
-    value: newTask.type,
-    onChange: e => setNewTask({
-      ...newTask,
-      type: e.target.value
-    }),
-    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`
-  }, /*#__PURE__*/React.createElement("option", {
-    value: "task"
-  }, "\uD83D\uDCCB Naloga"), /*#__PURE__*/React.createElement("option", {
-    value: "call"
-  }, "\uD83D\uDCDE Klic")), /*#__PURE__*/React.createElement("select", {
-    value: newTask.category,
-    onChange: e => setNewTask({
-      ...newTask,
-      category: e.target.value
-    }),
-    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`
-  }, categories.map(cat => /*#__PURE__*/React.createElement("option", {
-    key: cat.id,
-    value: cat.id
-  }, cat.icon, " ", cat.label))), /*#__PURE__*/React.createElement("select", {
-    value: newTask.priority,
-    onChange: e => setNewTask({
-      ...newTask,
-      priority: e.target.value
-    }),
-    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`
-  }, /*#__PURE__*/React.createElement("option", {
-    value: "high"
-  }, "\uD83D\uDD34 Visoka prioriteta"), /*#__PURE__*/React.createElement("option", {
-    value: "medium"
-  }, "\uD83D\uDFE1 Srednja prioriteta"), /*#__PURE__*/React.createElement("option", {
-    value: "low"
-  }, "\uD83D\uDFE2 Nizka prioriteta")), /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("select", {
+    value: selectedSymbol,
+    onChange: event => setSelectedSymbol(event.target.value),
+    className: "w-full rounded-2xl border border-white/10 bg-slate-900 p-3 outline-none ring-emerald-400 focus:ring-2"
+  }, stocks.map(stock => /*#__PURE__*/React.createElement("option", {
+    key: stock.symbol,
+    value: stock.symbol
+  }, stock.symbol, " \xB7 ", formatMoney(stock.price)))), /*#__PURE__*/React.createElement("div", {
     className: "grid grid-cols-2 gap-3"
-  }, /*#__PURE__*/React.createElement("input", {
-    type: "date",
-    value: newTask.dueDate,
-    onChange: e => setNewTask({
-      ...newTask,
-      dueDate: e.target.value
-    }),
-    className: `p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`
-  }), /*#__PURE__*/React.createElement("input", {
-    type: "time",
-    value: newTask.dueTime,
-    onChange: e => setNewTask({
-      ...newTask,
-      dueTime: e.target.value
-    }),
-    className: `p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`
-  })), /*#__PURE__*/React.createElement("input", {
-    type: "number",
-    placeholder: "Ocenjeno trajanje (min)",
-    value: newTask.estimatedTime,
-    onChange: e => setNewTask({
-      ...newTask,
-      estimatedTime: e.target.value
-    }),
-    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`
-  }), /*#__PURE__*/React.createElement("select", {
-    value: newTask.reminderTime,
-    onChange: e => setNewTask({
-      ...newTask,
-      reminderTime: e.target.value
-    }),
-    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`
-  }, /*#__PURE__*/React.createElement("option", {
-    value: "15min"
-  }, "\uD83D\uDD14 Opomni 15 min prej"), /*#__PURE__*/React.createElement("option", {
-    value: "1hour"
-  }, "\uD83D\uDD14 Opomni 1 uro prej"), /*#__PURE__*/React.createElement("option", {
-    value: "1day"
-  }, "\uD83D\uDD14 Opomni 1 dan prej")), /*#__PURE__*/React.createElement("select", {
-    value: newTask.recurring,
-    onChange: e => setNewTask({
-      ...newTask,
-      recurring: e.target.value
-    }),
-    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`
-  }, /*#__PURE__*/React.createElement("option", {
-    value: "none"
-  }, "\uD83D\uDD04 Brez ponavljanja"), /*#__PURE__*/React.createElement("option", {
-    value: "daily"
-  }, "\uD83D\uDD04 Dnevno"), /*#__PURE__*/React.createElement("option", {
-    value: "weekly"
-  }, "\uD83D\uDD04 Tedensko"), /*#__PURE__*/React.createElement("option", {
-    value: "monthly"
-  }, "\uD83D\uDD04 Mese\u010Dno")), /*#__PURE__*/React.createElement("textarea", {
-    placeholder: "Opombe...",
-    value: newTask.notes,
-    onChange: e => setNewTask({
-      ...newTask,
-      notes: e.target.value
-    }),
-    rows: "3",
-    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`
-  }), /*#__PURE__*/React.createElement("button", {
-    onClick: addTask,
-    disabled: !newTask.title.trim(),
-    className: "w-full py-4 bg-blue-500 text-white rounded-xl font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
-  }, "\u2705 Dodaj nalogo")))), showFilterModal && /*#__PURE__*/React.createElement("div", {
-    className: "fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: `w-full ${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-t-3xl p-6 safe-bottom`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-between items-center mb-6"
-  }, /*#__PURE__*/React.createElement("h2", {
-    className: `text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`
-  }, "Filtri"), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setShowFilterModal(false)
-  }, /*#__PURE__*/React.createElement(X, {
-    className: `w-6 h-6 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`
-  }))), /*#__PURE__*/React.createElement("div", {
-    className: "space-y-4"
-  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", {
-    className: `block mb-2 font-semibold ${darkMode ? 'text-white' : 'text-gray-900'}`
-  }, "Kategorija"), /*#__PURE__*/React.createElement("select", {
-    value: filterCategory,
-    onChange: e => setFilterCategory(e.target.value),
-    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`
-  }, /*#__PURE__*/React.createElement("option", {
-    value: "all"
-  }, "Vse kategorije"), categories.map(cat => /*#__PURE__*/React.createElement("option", {
-    key: cat.id,
-    value: cat.id
-  }, cat.icon, " ", cat.label)))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", {
-    className: `block mb-2 font-semibold ${darkMode ? 'text-white' : 'text-gray-900'}`
-  }, "Prioriteta"), /*#__PURE__*/React.createElement("select", {
-    value: filterPriority,
-    onChange: e => setFilterPriority(e.target.value),
-    className: `w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`
-  }, /*#__PURE__*/React.createElement("option", {
-    value: "all"
-  }, "Vse prioritete"), /*#__PURE__*/React.createElement("option", {
-    value: "high"
-  }, "\uD83D\uDD34 Visoka"), /*#__PURE__*/React.createElement("option", {
-    value: "medium"
-  }, "\uD83D\uDFE1 Srednja"), /*#__PURE__*/React.createElement("option", {
-    value: "low"
-  }, "\uD83D\uDFE2 Nizka"))), /*#__PURE__*/React.createElement("button", {
-    onClick: () => {
-      setFilterCategory('all');
-      setFilterPriority('all');
-    },
-    className: `w-full py-3 ${darkMode ? 'bg-gray-700' : 'bg-gray-200'} ${darkMode ? 'text-white' : 'text-gray-900'} rounded-xl font-semibold`
-  }, "Ponastavi filtre")))), showStatsModal && /*#__PURE__*/React.createElement("div", {
-    className: "fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: `w-full ${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-t-3xl p-6 safe-bottom`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-between items-center mb-6"
-  }, /*#__PURE__*/React.createElement("h2", {
-    className: `text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`
-  }, "\uD83D\uDCCA Statistika"), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setShowStatsModal(false)
-  }, /*#__PURE__*/React.createElement(X, {
-    className: `w-6 h-6 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`
-  }))), /*#__PURE__*/React.createElement("div", {
-    className: "space-y-4"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: `p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-blue-50'}`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-between items-center mb-2"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: `${darkMode ? 'text-gray-300' : 'text-gray-600'}`
-  }, "Skupaj nalog"), /*#__PURE__*/React.createElement("span", {
-    className: `text-2xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`
-  }, stats.total))), /*#__PURE__*/React.createElement("div", {
-    className: `p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-green-50'}`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-between items-center mb-2"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: `${darkMode ? 'text-gray-300' : 'text-gray-600'}`
-  }, "\u2705 Dokon\u010Dano"), /*#__PURE__*/React.createElement("span", {
-    className: "text-2xl font-bold text-green-500"
-  }, stats.completed))), /*#__PURE__*/React.createElement("div", {
-    className: `p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-yellow-50'}`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-between items-center mb-2"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: `${darkMode ? 'text-gray-300' : 'text-gray-600'}`
-  }, "\u23F3 V teku"), /*#__PURE__*/React.createElement("span", {
-    className: "text-2xl font-bold text-yellow-500"
-  }, stats.pending))), /*#__PURE__*/React.createElement("div", {
-    className: `p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-purple-50'}`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-between items-center mb-2"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: `${darkMode ? 'text-gray-300' : 'text-gray-600'}`
-  }, "\uD83C\uDFAF Danes dokon\u010Dano"), /*#__PURE__*/React.createElement("span", {
-    className: "text-2xl font-bold text-purple-500"
-  }, stats.todayCompleted))), /*#__PURE__*/React.createElement("div", {
-    className: `p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-indigo-50'}`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-between items-center mb-2"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: `${darkMode ? 'text-gray-300' : 'text-gray-600'}`
-  }, "\uD83D\uDCC8 Stopnja dokon\u010Danja"), /*#__PURE__*/React.createElement("span", {
-    className: "text-2xl font-bold text-indigo-500"
-  }, stats.completionRate, "%")), /*#__PURE__*/React.createElement("div", {
-    className: `w-full h-2 rounded-full ${darkMode ? 'bg-gray-600' : 'bg-gray-200'} overflow-hidden`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "h-full bg-indigo-500 transition-all duration-500",
-    style: {
-      width: `${stats.completionRate}%`
-    }
-  })))))), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setShowAddModal(true),
-    className: "fixed bottom-24 right-6 w-16 h-16 bg-blue-500 text-white rounded-full shadow-2xl flex items-center justify-center z-40 hover:bg-blue-600 transition-all hover:scale-110"
-  }, /*#__PURE__*/React.createElement(Plus, {
-    className: "w-8 h-8"
-  })), /*#__PURE__*/React.createElement("div", {
-    className: `fixed bottom-0 left-0 right-0 ${darkMode ? 'bg-gray-800 border-t border-gray-700' : 'bg-white border-t border-gray-200'} safe-bottom z-30`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-around p-2"
   }, /*#__PURE__*/React.createElement("button", {
-    onClick: () => setActiveTab('today'),
-    className: `flex flex-col items-center p-2 rounded-lg transition-colors ${activeTab === 'today' ? 'text-blue-500' : darkMode ? 'text-gray-400' : 'text-gray-600'}`
-  }, /*#__PURE__*/React.createElement(Star, {
-    className: "w-6 h-6 mb-1"
-  }), /*#__PURE__*/React.createElement("span", {
-    className: "text-xs font-medium"
-  }, "Top 3")), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setActiveTab('week'),
-    className: `flex flex-col items-center p-2 rounded-lg transition-colors ${activeTab === 'week' ? 'text-blue-500' : darkMode ? 'text-gray-400' : 'text-gray-600'}`
-  }, /*#__PURE__*/React.createElement(Calendar, {
-    className: "w-6 h-6 mb-1"
-  }), /*#__PURE__*/React.createElement("span", {
-    className: "text-xs font-medium"
-  }, "Ta teden")), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setActiveTab('upcoming'),
-    className: `flex flex-col items-center p-2 rounded-lg transition-colors ${activeTab === 'upcoming' ? 'text-blue-500' : darkMode ? 'text-gray-400' : 'text-gray-600'}`
-  }, /*#__PURE__*/React.createElement(Clock, {
-    className: "w-6 h-6 mb-1"
-  }), /*#__PURE__*/React.createElement("span", {
-    className: "text-xs font-medium"
-  }, "Prihodnje")), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setActiveTab('calls'),
-    className: `flex flex-col items-center p-2 rounded-lg transition-colors relative ${activeTab === 'calls' ? 'text-blue-500' : darkMode ? 'text-gray-400' : 'text-gray-600'}`
-  }, /*#__PURE__*/React.createElement(Phone, {
-    className: "w-6 h-6 mb-1"
-  }), /*#__PURE__*/React.createElement("span", {
-    className: "text-xs font-medium"
-  }, "Klici"), tasks.filter(t => !t.completed && t.type === 'call').length > 0 && /*#__PURE__*/React.createElement("span", {
-    className: "absolute top-0 right-0 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center"
-  }, tasks.filter(t => !t.completed && t.type === 'call').length)))), /*#__PURE__*/React.createElement("style", {
-    jsx: true
-  }, `
-        .safe-top { padding-top: env(safe-area-inset-top); }
-        .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-      `));
+    onClick: () => setOrderType('buy'),
+    className: `rounded-2xl p-3 font-bold ${orderType === 'buy' ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300'}`
+  }, "Nakup"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setOrderType('sell'),
+    className: `rounded-2xl p-3 font-bold ${orderType === 'sell' ? 'bg-red-500 text-white' : 'bg-slate-800 text-slate-300'}`
+  }, "Prodaja")), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    min: "0",
+    step: "0.01",
+    value: quantity,
+    onChange: event => setQuantity(event.target.value),
+    className: "w-full rounded-2xl border border-white/10 bg-slate-900 p-3 outline-none ring-emerald-400 focus:ring-2",
+    placeholder: "Koli\u010Dina"
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "rounded-2xl bg-slate-900 p-4 text-sm text-slate-300"
+  }, "Ocenjena vrednost: ", /*#__PURE__*/React.createElement("strong", {
+    className: "text-white"
+  }, formatMoney((Number(quantity) || 0) * selectedStock.price))), /*#__PURE__*/React.createElement("button", {
+    onClick: placeOrder,
+    className: "w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-sky-500 p-4 font-black text-slate-950 transition hover:scale-[1.02]"
+  }, "Oddaj simulirano naro\u010Dilo"), message && /*#__PURE__*/React.createElement("p", {
+    className: "rounded-2xl bg-slate-800 p-3 text-sm text-slate-200"
+  }, message))), /*#__PURE__*/React.createElement(PortfolioList, {
+    portfolio: portfolio,
+    stocks: stocks
+  }), /*#__PURE__*/React.createElement(TransactionList, {
+    transactions: transactions
+  }), /*#__PURE__*/React.createElement("button", {
+    onClick: resetSimulator,
+    className: "w-full rounded-2xl border border-red-400/40 p-3 font-semibold text-red-200 hover:bg-red-500/10"
+  }, "Ponastavi simulator"))));
 };
-// Render the app
-createRoot(document.getElementById('root')).render(React.createElement(TodoApp));
+const MetricCard = ({
+  icon,
+  label,
+  value,
+  positive = true
+}) => /*#__PURE__*/React.createElement("div", {
+  className: "rounded-3xl border border-white/20 bg-white/15 p-4 backdrop-blur"
+}, /*#__PURE__*/React.createElement("div", {
+  className: "mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-white/20"
+}, icon), /*#__PURE__*/React.createElement("div", {
+  className: "text-sm text-sky-50"
+}, label), /*#__PURE__*/React.createElement("div", {
+  className: `mt-1 text-xl font-black ${positive ? 'text-white' : 'text-red-100'}`
+}, value));
+const PortfolioList = ({
+  portfolio,
+  stocks
+}) => {
+  const entries = Object.entries(portfolio);
+  return /*#__PURE__*/React.createElement("div", {
+    className: "rounded-3xl border border-white/10 bg-white/5 p-5 shadow-xl"
+  }, /*#__PURE__*/React.createElement("h2", {
+    className: "mb-4 text-2xl font-bold"
+  }, "Portfelj"), entries.length === 0 ? /*#__PURE__*/React.createElement("p", {
+    className: "text-slate-400"
+  }, "Portfelj je prazen. Kupi prvo delnico.") : /*#__PURE__*/React.createElement("div", {
+    className: "space-y-3"
+  }, entries.map(([symbol, holding]) => {
+    const stock = stocks.find(item => item.symbol === symbol);
+    const marketValue = (stock?.price ?? 0) * holding.shares;
+    const profit = marketValue - holding.averagePrice * holding.shares;
+    return /*#__PURE__*/React.createElement("div", {
+      key: symbol,
+      className: "rounded-2xl bg-slate-900 p-4"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "flex justify-between gap-3"
+    }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+      className: "font-black"
+    }, symbol), /*#__PURE__*/React.createElement("div", {
+      className: "text-sm text-slate-400"
+    }, formatShares(holding.shares), " delnic @ ", formatMoney(holding.averagePrice))), /*#__PURE__*/React.createElement("div", {
+      className: "text-right"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "font-bold"
+    }, formatMoney(marketValue)), /*#__PURE__*/React.createElement("div", {
+      className: profit >= 0 ? 'text-sm text-emerald-300' : 'text-sm text-red-300'
+    }, formatMoney(profit)))));
+  })));
+};
+const TransactionList = ({
+  transactions
+}) => /*#__PURE__*/React.createElement("div", {
+  className: "rounded-3xl border border-white/10 bg-white/5 p-5 shadow-xl"
+}, /*#__PURE__*/React.createElement("h2", {
+  className: "mb-4 flex items-center gap-2 text-2xl font-bold"
+}, /*#__PURE__*/React.createElement(History, {
+  className: "text-sky-300"
+}), " Zgodovina"), transactions.length === 0 ? /*#__PURE__*/React.createElement("p", {
+  className: "text-slate-400"
+}, "Ni transakcij.") : /*#__PURE__*/React.createElement("div", {
+  className: "space-y-3"
+}, transactions.map(transaction => /*#__PURE__*/React.createElement("div", {
+  key: transaction.id,
+  className: "rounded-2xl bg-slate-900 p-3 text-sm"
+}, /*#__PURE__*/React.createElement("div", {
+  className: "flex justify-between font-bold"
+}, /*#__PURE__*/React.createElement("span", {
+  className: transaction.type === 'Nakup' ? 'text-emerald-300' : 'text-red-300'
+}, transaction.type, " ", transaction.symbol), /*#__PURE__*/React.createElement("span", null, formatMoney(transaction.value))), /*#__PURE__*/React.createElement("div", {
+  className: "mt-1 text-slate-400"
+}, formatShares(transaction.shares), " delnic po ", formatMoney(transaction.price), " \xB7 ", new Date(transaction.createdAt).toLocaleString('sl-SI'))))));
+export default TradingApp;
+const root = createRoot(document.getElementById('root'));
+root.render(/*#__PURE__*/React.createElement(TradingApp, null));

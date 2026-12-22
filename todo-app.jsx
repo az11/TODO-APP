@@ -1,790 +1,294 @@
-import React, { useState, useEffect } from 'react';
-import { Bell, Plus, Search, Settings, CheckCircle2, Circle, Phone, Calendar, Clock, Tag, Trash2, Filter, BarChart3, Archive, Star, ChevronDown, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { ArrowDownRight, ArrowUpRight, BarChart3, BriefcaseBusiness, DollarSign, History, RefreshCw, Search, ShieldAlert, TrendingUp, Wallet } from 'lucide-react';
 
-const TodoApp = () => {
-  const [activeTab, setActiveTab] = useState('today');
-  const [tasks, setTasks] = useState([]);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showFilterModal, setShowFilterModal] = useState(false);
-  const [showStatsModal, setShowStatsModal] = useState(false);
+const STARTING_CASH = 10000;
+
+const initialMarket = [
+  { symbol: 'AAPL', name: 'Apple Inc.', sector: 'Tehnologija', price: 203.14, change: 1.24 },
+  { symbol: 'MSFT', name: 'Microsoft', sector: 'Tehnologija', price: 491.32, change: 0.86 },
+  { symbol: 'TSLA', name: 'Tesla', sector: 'Avtomobili', price: 184.72, change: -2.18 },
+  { symbol: 'NVDA', name: 'NVIDIA', sector: 'Polprevodniki', price: 126.58, change: 3.42 },
+  { symbol: 'AMZN', name: 'Amazon', sector: 'Potrošnja', price: 187.23, change: -0.43 },
+  { symbol: 'GOOGL', name: 'Alphabet', sector: 'Komunikacije', price: 176.11, change: 1.03 }
+];
+
+const formatMoney = (value) => new Intl.NumberFormat('sl-SI', { style: 'currency', currency: 'USD' }).format(value);
+const formatShares = (value) => Number(value).toLocaleString('sl-SI', { maximumFractionDigits: 6 });
+
+const TradingApp = () => {
+  const [stocks, setStocks] = useState(initialMarket);
+  const [cash, setCash] = useState(STARTING_CASH);
+  const [portfolio, setPortfolio] = useState({});
+  const [transactions, setTransactions] = useState([]);
+  const [selectedSymbol, setSelectedSymbol] = useState(initialMarket[0].symbol);
+  const [quantity, setQuantity] = useState('1');
+  const [orderType, setOrderType] = useState('buy');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterCategory, setFilterCategory] = useState('all');
-  const [filterPriority, setFilterPriority] = useState('all');
-  const [darkMode, setDarkMode] = useState(false);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [message, setMessage] = useState('');
 
-  // New task form state
-  const [newTask, setNewTask] = useState({
-    title: '',
-    category: 'work',
-    priority: 'medium',
-    dueDate: '',
-    dueTime: '',
-    estimatedTime: '',
-    notes: '',
-    recurring: 'none',
-    reminderTime: '15min',
-    type: 'task' // task or call
-  });
-
-  // Categories
-  const categories = [
-    { id: 'work', label: 'Delo', color: 'bg-blue-500', icon: '💼' },
-    { id: 'personal', label: 'Osebno', color: 'bg-green-500', icon: '🏠' },
-    { id: 'shopping', label: 'Nakupi', color: 'bg-purple-500', icon: '🛒' },
-    { id: 'health', label: 'Zdravje', color: 'bg-red-500', icon: '❤️' },
-    { id: 'finance', label: 'Finance', color: 'bg-yellow-500', icon: '💰' },
-    { id: 'other', label: 'Ostalo', color: 'bg-gray-500', icon: '📌' }
-  ];
-
-  // Load tasks from localStorage on mount
   useEffect(() => {
-    const savedTasks = localStorage.getItem('todoTasks');
-    if (savedTasks) {
-      setTasks(JSON.parse(savedTasks));
+    const savedState = localStorage.getItem('tradingAppState');
+    if (savedState) {
+      const parsed = JSON.parse(savedState);
+      setCash(parsed.cash ?? STARTING_CASH);
+      setPortfolio(parsed.portfolio ?? {});
+      setTransactions(parsed.transactions ?? []);
+      setStocks(parsed.stocks ?? initialMarket);
     }
-    
-    // Check for due reminders every minute
-    const intervalId = setInterval(checkReminders, 60000);
-    return () => clearInterval(intervalId);
   }, []);
 
-  // Save tasks to localStorage whenever they change
   useEffect(() => {
-    localStorage.setItem('todoTasks', JSON.stringify(tasks));
-  }, [tasks]);
+    localStorage.setItem('tradingAppState', JSON.stringify({ cash, portfolio, transactions, stocks }));
+  }, [cash, portfolio, transactions, stocks]);
 
-  // Check for due reminders
-  const checkReminders = () => {
-    const now = new Date();
-    tasks.forEach(task => {
-      if (!task.completed && task.dueDate && task.dueTime && notificationsEnabled) {
-        const taskDateTime = new Date(`${task.dueDate}T${task.dueTime}`);
-        const timeDiff = taskDateTime - now;
-        
-        // Remind based on user preference
-        let reminderMs = 0;
-        switch(task.reminderTime) {
-          case '15min': reminderMs = 15 * 60 * 1000; break;
-          case '1hour': reminderMs = 60 * 60 * 1000; break;
-          case '1day': reminderMs = 24 * 60 * 60 * 1000; break;
-        }
-        
-        if (timeDiff > 0 && timeDiff <= reminderMs && !task.reminded) {
-          playNotificationSound();
-          showNotification(task);
-          // Mark as reminded
-          setTasks(prev => prev.map(t => 
-            t.id === task.id ? { ...t, reminded: true } : t
-          ));
-        }
+  const selectedStock = stocks.find((stock) => stock.symbol === selectedSymbol) ?? stocks[0];
+  const filteredStocks = stocks.filter((stock) =>
+    `${stock.symbol} ${stock.name} ${stock.sector}`.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const holdingsValue = useMemo(() => {
+    return Object.entries(portfolio).reduce((sum, [symbol, holding]) => {
+      const stock = stocks.find((item) => item.symbol === symbol);
+      return sum + (stock ? stock.price * holding.shares : 0);
+    }, 0);
+  }, [portfolio, stocks]);
+
+  const investedCost = Object.values(portfolio).reduce((sum, holding) => sum + holding.averagePrice * holding.shares, 0);
+  const totalValue = cash + holdingsValue;
+  const totalReturn = holdingsValue - investedCost;
+  const totalReturnPercent = investedCost > 0 ? (totalReturn / investedCost) * 100 : 0;
+
+  const refreshMarket = () => {
+    setStocks((currentStocks) => currentStocks.map((stock) => {
+      const movement = (Math.random() - 0.47) * 4;
+      const nextPrice = Math.max(1, stock.price * (1 + movement / 100));
+      return { ...stock, price: Number(nextPrice.toFixed(2)), change: Number(movement.toFixed(2)) };
+    }));
+    setMessage('Tržne cene so osvežene s simuliranimi premiki.');
+  };
+
+  const placeOrder = () => {
+    const shares = Number(quantity);
+    if (!selectedStock || !Number.isFinite(shares) || shares <= 0) {
+      setMessage('Vnesi veljavno količino delnic.');
+      return;
+    }
+
+    const orderValue = shares * selectedStock.price;
+    const currentHolding = portfolio[selectedStock.symbol] ?? { shares: 0, averagePrice: 0 };
+
+    if (orderType === 'buy') {
+      if (orderValue > cash) {
+        setMessage('Nimaš dovolj denarja za ta nakup.');
+        return;
       }
+
+      const newShares = currentHolding.shares + shares;
+      const newAverage = ((currentHolding.averagePrice * currentHolding.shares) + orderValue) / newShares;
+      setCash((currentCash) => currentCash - orderValue);
+      setPortfolio((currentPortfolio) => ({
+        ...currentPortfolio,
+        [selectedStock.symbol]: { shares: newShares, averagePrice: newAverage }
+      }));
+      recordTransaction('Nakup', shares, selectedStock, orderValue);
+      setMessage(`Kupljeno: ${formatShares(shares)} ${selectedStock.symbol}.`);
+      return;
+    }
+
+    if (shares > currentHolding.shares) {
+      setMessage('Ne moreš prodati več delnic, kot jih imaš v portfelju.');
+      return;
+    }
+
+    const remainingShares = currentHolding.shares - shares;
+    setCash((currentCash) => currentCash + orderValue);
+    setPortfolio((currentPortfolio) => {
+      const nextPortfolio = { ...currentPortfolio };
+      if (remainingShares <= 0.000001) {
+        delete nextPortfolio[selectedStock.symbol];
+      } else {
+        nextPortfolio[selectedStock.symbol] = { ...currentHolding, shares: remainingShares };
+      }
+      return nextPortfolio;
     });
+    recordTransaction('Prodaja', shares, selectedStock, orderValue);
+    setMessage(`Prodano: ${formatShares(shares)} ${selectedStock.symbol}.`);
   };
 
-  // Play notification sound
-  const playNotificationSound = () => {
-    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-    const oscillator = audioContext.createOscillator();
-    const gainNode = audioContext.createGain();
-    
-    oscillator.connect(gainNode);
-    gainNode.connect(audioContext.destination);
-    
-    oscillator.frequency.value = 800;
-    oscillator.type = 'sine';
-    
-    gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
-    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
-    
-    oscillator.start(audioContext.currentTime);
-    oscillator.stop(audioContext.currentTime + 0.5);
-    
-    // Vibrate if supported (iOS Safari partial support)
-    if (navigator.vibrate) {
-      navigator.vibrate([200, 100, 200]);
-    }
-  };
-
-  // Show notification
-  const showNotification = (task) => {
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification('Opomnik za nalogo', {
-        body: task.title,
-        icon: '✅',
-        badge: '✅'
-      });
-    }
-  };
-
-  // Request notification permission
-  useEffect(() => {
-    if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission();
-    }
-  }, []);
-
-  // Add new task
-  const addTask = () => {
-    if (!newTask.title.trim()) return;
-    
-    const task = {
+  const recordTransaction = (type, shares, stock, value) => {
+    setTransactions((currentTransactions) => [{
       id: Date.now(),
-      ...newTask,
-      completed: false,
-      createdAt: new Date().toISOString(),
-      reminded: false
-    };
-    
-    setTasks(prev => [task, ...prev]);
-    setNewTask({
-      title: '',
-      category: 'work',
-      priority: 'medium',
-      dueDate: '',
-      dueTime: '',
-      estimatedTime: '',
-      notes: '',
-      recurring: 'none',
-      reminderTime: '15min',
-      type: 'task'
-    });
-    setShowAddModal(false);
-    playNotificationSound();
+      type,
+      symbol: stock.symbol,
+      shares,
+      price: stock.price,
+      value,
+      createdAt: new Date().toISOString()
+    }, ...currentTransactions].slice(0, 12));
   };
 
-  // Toggle task completion
-  const toggleComplete = (id) => {
-    setTasks(prev => prev.map(task => 
-      task.id === id ? { ...task, completed: !task.completed, completedAt: !task.completed ? new Date().toISOString() : null } : task
-    ));
-    playNotificationSound();
+  const resetSimulator = () => {
+    setCash(STARTING_CASH);
+    setPortfolio({});
+    setTransactions([]);
+    setStocks(initialMarket);
+    setMessage('Simulator je ponastavljen na začetno stanje.');
   };
-
-  // Delete task
-  const deleteTask = (id) => {
-    setTasks(prev => prev.filter(task => task.id !== id));
-  };
-
-  // Get filtered tasks
-  const getFilteredTasks = () => {
-    let filtered = tasks.filter(task => {
-      // Search filter
-      if (searchQuery && !task.title.toLowerCase().includes(searchQuery.toLowerCase())) {
-        return false;
-      }
-      
-      // Category filter
-      if (filterCategory !== 'all' && task.category !== filterCategory) {
-        return false;
-      }
-      
-      // Priority filter
-      if (filterPriority !== 'all' && task.priority !== filterPriority) {
-        return false;
-      }
-      
-      return true;
-    });
-    
-    return filtered;
-  };
-
-  // Get tasks by tab
-  const getTasksByTab = () => {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const weekEnd = new Date(today);
-    weekEnd.setDate(today.getDate() + 7);
-    
-    let filtered = getFilteredTasks();
-    
-    switch(activeTab) {
-      case 'today':
-        // Top 3 tasks for today
-        return filtered
-          .filter(task => !task.completed)
-          .filter(task => {
-            if (!task.dueDate) return true;
-            const taskDate = new Date(task.dueDate);
-            return taskDate <= today;
-          })
-          .sort((a, b) => {
-            const priorityOrder = { high: 0, medium: 1, low: 2 };
-            return priorityOrder[a.priority] - priorityOrder[b.priority];
-          })
-          .slice(0, 3);
-      
-      case 'week':
-        // Tasks for this week
-        return filtered
-          .filter(task => !task.completed)
-          .filter(task => {
-            if (!task.dueDate) return true;
-            const taskDate = new Date(task.dueDate);
-            return taskDate >= today && taskDate < weekEnd;
-          })
-          .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
-      
-      case 'upcoming':
-        // Tasks beyond this week
-        return filtered
-          .filter(task => !task.completed)
-          .filter(task => {
-            if (!task.dueDate) return true;
-            const taskDate = new Date(task.dueDate);
-            return taskDate >= weekEnd;
-          })
-          .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
-      
-      case 'calls':
-        // Phone calls
-        return filtered
-          .filter(task => !task.completed && task.type === 'call')
-          .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
-      
-      case 'archive':
-        // Completed tasks
-        return filtered
-          .filter(task => task.completed)
-          .sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt));
-      
-      default:
-        return filtered;
-    }
-  };
-
-  // Get statistics
-  const getStats = () => {
-    const total = tasks.length;
-    const completed = tasks.filter(t => t.completed).length;
-    const pending = total - completed;
-    const todayCompleted = tasks.filter(t => {
-      if (!t.completed || !t.completedAt) return false;
-      const completedDate = new Date(t.completedAt);
-      const today = new Date();
-      return completedDate.toDateString() === today.toDateString();
-    }).length;
-    
-    const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
-    
-    return { total, completed, pending, todayCompleted, completionRate };
-  };
-
-  // Get category from ID
-  const getCategoryInfo = (categoryId) => {
-    return categories.find(c => c.id === categoryId) || categories[categories.length - 1];
-  };
-
-  // Priority badge
-  const PriorityBadge = ({ priority }) => {
-    const colors = {
-      high: 'bg-red-500',
-      medium: 'bg-yellow-500',
-      low: 'bg-green-500'
-    };
-    const labels = {
-      high: 'Visoka',
-      medium: 'Srednja',
-      low: 'Nizka'
-    };
-    return (
-      <span className={`px-2 py-1 rounded-full text-xs ${colors[priority]} text-white`}>
-        {labels[priority]}
-      </span>
-    );
-  };
-
-  // Task item component
-  const TaskItem = ({ task }) => {
-    const category = getCategoryInfo(task.category);
-    const [touchStart, setTouchStart] = useState(0);
-    const [touchEnd, setTouchEnd] = useState(0);
-
-    const handleTouchStart = (e) => {
-      setTouchStart(e.targetTouches[0].clientX);
-    };
-
-    const handleTouchMove = (e) => {
-      setTouchEnd(e.targetTouches[0].clientX);
-    };
-
-    const handleTouchEnd = () => {
-      if (touchStart - touchEnd > 75) {
-        // Swiped left - delete
-        deleteTask(task.id);
-      }
-      if (touchEnd - touchStart > 75) {
-        // Swiped right - complete
-        toggleComplete(task.id);
-      }
-    };
-
-    return (
-      <div
-        className={`p-4 rounded-xl mb-3 ${darkMode ? 'bg-gray-800' : 'bg-white'} shadow-sm border ${darkMode ? 'border-gray-700' : 'border-gray-100'} transition-all`}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-      >
-        <div className="flex items-start gap-3">
-          <button
-            onClick={() => toggleComplete(task.id)}
-            className="mt-1 flex-shrink-0"
-          >
-            {task.completed ? (
-              <CheckCircle2 className="w-6 h-6 text-green-500" />
-            ) : (
-              <Circle className="w-6 h-6 text-gray-400" />
-            )}
-          </button>
-          
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-lg">{category.icon}</span>
-              <h3 className={`font-semibold ${task.completed ? 'line-through text-gray-400' : darkMode ? 'text-white' : 'text-gray-900'}`}>
-                {task.title}
-              </h3>
-              {task.type === 'call' && <Phone className="w-4 h-4 text-blue-500" />}
-            </div>
-            
-            {task.notes && (
-              <p className={`text-sm mb-2 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
-                {task.notes}
-              </p>
-            )}
-            
-            <div className="flex flex-wrap gap-2 items-center">
-              <PriorityBadge priority={task.priority} />
-              <span className={`text-xs ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-                {category.label}
-              </span>
-              
-              {task.dueDate && (
-                <span className={`text-xs flex items-center gap-1 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-                  <Calendar className="w-3 h-3" />
-                  {new Date(task.dueDate).toLocaleDateString('sl-SI')}
-                </span>
-              )}
-              
-              {task.dueTime && (
-                <span className={`text-xs flex items-center gap-1 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-                  <Clock className="w-3 h-3" />
-                  {task.dueTime}
-                </span>
-              )}
-              
-              {task.estimatedTime && (
-                <span className={`text-xs ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-                  ⏱️ {task.estimatedTime} min
-                </span>
-              )}
-            </div>
-          </div>
-          
-          <button
-            onClick={() => deleteTask(task.id)}
-            className="flex-shrink-0 text-red-500 hover:text-red-600"
-          >
-            <Trash2 className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
-    );
-  };
-
-  const displayTasks = getTasksByTab();
-  const stats = getStats();
 
   return (
-    <div className={`min-h-screen ${darkMode ? 'bg-gray-900' : 'bg-gradient-to-br from-blue-50 to-indigo-100'} pb-24`}>
-      {/* Header */}
-      <div className={`${darkMode ? 'bg-gray-800' : 'bg-white'} shadow-lg sticky top-0 z-10`}>
-        <div className="p-4 safe-top">
-          <div className="flex justify-between items-center mb-4">
-            <h1 className={`text-2xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-              {activeTab === 'today' && '⭐ Danes - Top 3'}
-              {activeTab === 'week' && '📅 Ta teden'}
-              {activeTab === 'upcoming' && '🔮 Prihodnje'}
-              {activeTab === 'calls' && '📞 Klici'}
-              {activeTab === 'archive' && '📦 Arhiv'}
-            </h1>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setShowStatsModal(true)}
-                className={`p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`}
-              >
-                <BarChart3 className={`w-5 h-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`} />
-              </button>
-              <button
-                onClick={() => setDarkMode(!darkMode)}
-                className={`p-2 rounded-full ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`}
-              >
-                {darkMode ? '🌙' : '☀️'}
-              </button>
+    <div className="min-h-screen bg-slate-950 text-white">
+      <header className="bg-gradient-to-br from-emerald-500 via-sky-500 to-indigo-700 px-5 pb-8 pt-6 shadow-2xl">
+        <div className="mx-auto max-w-6xl">
+          <div className="mb-8 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-[0.3em] text-emerald-100">Borza demo</p>
+              <h1 className="mt-2 text-4xl font-black">Aplikacija za trgovanje</h1>
+              <p className="mt-2 max-w-2xl text-sky-50">Simuliraj nakupe in prodaje delnic, spremljaj portfelj ter se uči upravljanja tveganj brez pravega denarja.</p>
             </div>
-          </div>
-          
-          {/* Search Bar */}
-          <div className="relative mb-3">
-            <Search className={`absolute left-3 top-3 w-5 h-5 ${darkMode ? 'text-gray-400' : 'text-gray-400'}`} />
-            <input
-              type="text"
-              placeholder="Iskanje nalog..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className={`w-full pl-10 pr-4 py-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-gray-50 border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
-            />
-          </div>
-          
-          {/* Filter & Stats */}
-          <div className="flex gap-2">
-            <button
-              onClick={() => setShowFilterModal(true)}
-              className={`flex-1 py-2 px-4 rounded-lg flex items-center justify-center gap-2 ${darkMode ? 'bg-gray-700' : 'bg-blue-500'} text-white`}
-            >
-              <Filter className="w-4 h-4" />
-              Filter
+            <button onClick={refreshMarket} className="rounded-2xl bg-white/15 p-4 backdrop-blur transition hover:bg-white/25" aria-label="Osveži trg">
+              <RefreshCw className="h-7 w-7" />
             </button>
-            <button
-              onClick={() => setActiveTab('archive')}
-              className={`py-2 px-4 rounded-lg flex items-center gap-2 ${darkMode ? 'bg-gray-700' : 'bg-gray-200'} ${darkMode ? 'text-white' : 'text-gray-700'}`}
-            >
-              <Archive className="w-4 h-4" />
-              Arhiv
-            </button>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-4">
+            <MetricCard icon={<Wallet />} label="Gotovina" value={formatMoney(cash)} />
+            <MetricCard icon={<BriefcaseBusiness />} label="Vrednost delnic" value={formatMoney(holdingsValue)} />
+            <MetricCard icon={<DollarSign />} label="Skupna vrednost" value={formatMoney(totalValue)} />
+            <MetricCard icon={<TrendingUp />} label="Donos" value={`${formatMoney(totalReturn)} (${totalReturnPercent.toFixed(2)}%)`} positive={totalReturn >= 0} />
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* Content */}
-      <div className="p-4">
-        {activeTab === 'today' && (
-          <div className={`mb-4 p-4 rounded-xl ${darkMode ? 'bg-yellow-900/20 border border-yellow-700' : 'bg-yellow-50 border border-yellow-200'}`}>
-            <p className={`text-sm ${darkMode ? 'text-yellow-300' : 'text-yellow-800'}`}>
-              💪 <strong>Focus Mode:</strong> Osredotoči se na 3 najpomembnejše naloge danes!
-            </p>
-          </div>
-        )}
-        
-        {displayTasks.length === 0 ? (
-          <div className={`text-center py-12 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-            <p className="text-6xl mb-4">✨</p>
-            <p className="text-lg">Ni nalog za prikaz</p>
-            <p className="text-sm mt-2">Dodaj novo nalogo z gumbom +</p>
-          </div>
-        ) : (
-          <div>
-            {displayTasks.map(task => (
-              <TaskItem key={task.id} task={task} />
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Add Task Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end">
-          <div className={`w-full ${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-t-3xl p-6 safe-bottom max-h-[90vh] overflow-y-auto`}>
-            <div className="flex justify-between items-center mb-6">
-              <h2 className={`text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                Nova naloga
-              </h2>
-              <button onClick={() => setShowAddModal(false)}>
-                <X className={`w-6 h-6 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`} />
-              </button>
+      <main className="mx-auto grid max-w-6xl gap-6 px-5 py-6 lg:grid-cols-[1.2fr_0.8fr]">
+        <section className="space-y-6">
+          <div className="rounded-3xl border border-white/10 bg-white/5 p-5 shadow-xl">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="flex items-center gap-2 text-2xl font-bold"><BarChart3 className="text-emerald-300" /> Trg</h2>
+              <div className="relative">
+                <Search className="absolute left-3 top-3 h-5 w-5 text-slate-400" />
+                <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Išči simbol ali podjetje" className="w-full rounded-2xl border border-white/10 bg-slate-900 py-3 pl-10 pr-4 outline-none ring-emerald-400 focus:ring-2 sm:w-72" />
+              </div>
             </div>
-            
+            <div className="grid gap-3 md:grid-cols-2">
+              {filteredStocks.map((stock) => (
+                <button key={stock.symbol} onClick={() => setSelectedSymbol(stock.symbol)} className={`rounded-2xl border p-4 text-left transition hover:-translate-y-1 hover:bg-white/10 ${selectedSymbol === stock.symbol ? 'border-emerald-300 bg-emerald-400/10' : 'border-white/10 bg-slate-900/80'}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-xl font-black">{stock.symbol}</div>
+                      <div className="text-sm text-slate-300">{stock.name}</div>
+                      <div className="mt-2 text-xs uppercase tracking-wider text-slate-500">{stock.sector}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-lg font-bold">{formatMoney(stock.price)}</div>
+                      <div className={`mt-1 flex items-center justify-end gap-1 text-sm font-semibold ${stock.change >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
+                        {stock.change >= 0 ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownRight className="h-4 w-4" />}
+                        {stock.change.toFixed(2)}%
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-3xl border border-amber-300/30 bg-amber-300/10 p-5 text-amber-50">
+            <div className="flex gap-3">
+              <ShieldAlert className="mt-1 h-6 w-6 flex-shrink-0" />
+              <p><strong>Opozorilo:</strong> aplikacija je izobraževalni simulator in ne izvaja pravih naročil. Pred resničnim vlaganjem preveri stroške, davke, likvidnost in tveganje izgube kapitala.</p>
+            </div>
+          </div>
+        </section>
+
+        <aside className="space-y-6">
+          <div className="rounded-3xl border border-white/10 bg-white/5 p-5 shadow-xl">
+            <h2 className="mb-4 text-2xl font-bold">Novo naročilo</h2>
             <div className="space-y-4">
-              <input
-                type="text"
-                placeholder="Naslov naloge *"
-                value={newTask.title}
-                onChange={(e) => setNewTask({...newTask, title: e.target.value})}
-                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
-              />
-              
-              <select
-                value={newTask.type}
-                onChange={(e) => setNewTask({...newTask, type: e.target.value})}
-                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`}
-              >
-                <option value="task">📋 Naloga</option>
-                <option value="call">📞 Klic</option>
+              <select value={selectedSymbol} onChange={(event) => setSelectedSymbol(event.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-900 p-3 outline-none ring-emerald-400 focus:ring-2">
+                {stocks.map((stock) => <option key={stock.symbol} value={stock.symbol}>{stock.symbol} · {formatMoney(stock.price)}</option>)}
               </select>
-              
-              <select
-                value={newTask.category}
-                onChange={(e) => setNewTask({...newTask, category: e.target.value})}
-                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`}
-              >
-                {categories.map(cat => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.icon} {cat.label}
-                  </option>
-                ))}
-              </select>
-              
-              <select
-                value={newTask.priority}
-                onChange={(e) => setNewTask({...newTask, priority: e.target.value})}
-                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`}
-              >
-                <option value="high">🔴 Visoka prioriteta</option>
-                <option value="medium">🟡 Srednja prioriteta</option>
-                <option value="low">🟢 Nizka prioriteta</option>
-              </select>
-              
               <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="date"
-                  value={newTask.dueDate}
-                  onChange={(e) => setNewTask({...newTask, dueDate: e.target.value})}
-                  className={`p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`}
-                />
-                <input
-                  type="time"
-                  value={newTask.dueTime}
-                  onChange={(e) => setNewTask({...newTask, dueTime: e.target.value})}
-                  className={`p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`}
-                />
+                <button onClick={() => setOrderType('buy')} className={`rounded-2xl p-3 font-bold ${orderType === 'buy' ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300'}`}>Nakup</button>
+                <button onClick={() => setOrderType('sell')} className={`rounded-2xl p-3 font-bold ${orderType === 'sell' ? 'bg-red-500 text-white' : 'bg-slate-800 text-slate-300'}`}>Prodaja</button>
               </div>
-              
-              <input
-                type="number"
-                placeholder="Ocenjeno trajanje (min)"
-                value={newTask.estimatedTime}
-                onChange={(e) => setNewTask({...newTask, estimatedTime: e.target.value})}
-                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`}
-              />
-              
-              <select
-                value={newTask.reminderTime}
-                onChange={(e) => setNewTask({...newTask, reminderTime: e.target.value})}
-                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`}
-              >
-                <option value="15min">🔔 Opomni 15 min prej</option>
-                <option value="1hour">🔔 Opomni 1 uro prej</option>
-                <option value="1day">🔔 Opomni 1 dan prej</option>
-              </select>
-              
-              <select
-                value={newTask.recurring}
-                onChange={(e) => setNewTask({...newTask, recurring: e.target.value})}
-                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`}
-              >
-                <option value="none">🔄 Brez ponavljanja</option>
-                <option value="daily">🔄 Dnevno</option>
-                <option value="weekly">🔄 Tedensko</option>
-                <option value="monthly">🔄 Mesečno</option>
-              </select>
-              
-              <textarea
-                placeholder="Opombe..."
-                value={newTask.notes}
-                onChange={(e) => setNewTask({...newTask, notes: e.target.value})}
-                rows="3"
-                className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'} focus:outline-none focus:ring-2 focus:ring-blue-500`}
-              />
-              
-              <button
-                onClick={addTask}
-                disabled={!newTask.title.trim()}
-                className="w-full py-4 bg-blue-500 text-white rounded-xl font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                ✅ Dodaj nalogo
-              </button>
+              <input type="number" min="0" step="0.01" value={quantity} onChange={(event) => setQuantity(event.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-900 p-3 outline-none ring-emerald-400 focus:ring-2" placeholder="Količina" />
+              <div className="rounded-2xl bg-slate-900 p-4 text-sm text-slate-300">
+                Ocenjena vrednost: <strong className="text-white">{formatMoney((Number(quantity) || 0) * selectedStock.price)}</strong>
+              </div>
+              <button onClick={placeOrder} className="w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-sky-500 p-4 font-black text-slate-950 transition hover:scale-[1.02]">Oddaj simulirano naročilo</button>
+              {message && <p className="rounded-2xl bg-slate-800 p-3 text-sm text-slate-200">{message}</p>}
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Filter Modal */}
-      {showFilterModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end">
-          <div className={`w-full ${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-t-3xl p-6 safe-bottom`}>
-            <div className="flex justify-between items-center mb-6">
-              <h2 className={`text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                Filtri
-              </h2>
-              <button onClick={() => setShowFilterModal(false)}>
-                <X className={`w-6 h-6 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`} />
-              </button>
-            </div>
-            
-            <div className="space-y-4">
-              <div>
-                <label className={`block mb-2 font-semibold ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                  Kategorija
-                </label>
-                <select
-                  value={filterCategory}
-                  onChange={(e) => setFilterCategory(e.target.value)}
-                  className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`}
-                >
-                  <option value="all">Vse kategorije</option>
-                  {categories.map(cat => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.icon} {cat.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              
-              <div>
-                <label className={`block mb-2 font-semibold ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                  Prioriteta
-                </label>
-                <select
-                  value={filterPriority}
-                  onChange={(e) => setFilterPriority(e.target.value)}
-                  className={`w-full p-3 rounded-xl border ${darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-200'}`}
-                >
-                  <option value="all">Vse prioritete</option>
-                  <option value="high">🔴 Visoka</option>
-                  <option value="medium">🟡 Srednja</option>
-                  <option value="low">🟢 Nizka</option>
-                </select>
-              </div>
-              
-              <button
-                onClick={() => {
-                  setFilterCategory('all');
-                  setFilterPriority('all');
-                }}
-                className={`w-full py-3 ${darkMode ? 'bg-gray-700' : 'bg-gray-200'} ${darkMode ? 'text-white' : 'text-gray-900'} rounded-xl font-semibold`}
-              >
-                Ponastavi filtre
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Stats Modal */}
-      {showStatsModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end">
-          <div className={`w-full ${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-t-3xl p-6 safe-bottom`}>
-            <div className="flex justify-between items-center mb-6">
-              <h2 className={`text-xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                📊 Statistika
-              </h2>
-              <button onClick={() => setShowStatsModal(false)}>
-                <X className={`w-6 h-6 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`} />
-              </button>
-            </div>
-            
-            <div className="space-y-4">
-              <div className={`p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-blue-50'}`}>
-                <div className="flex justify-between items-center mb-2">
-                  <span className={`${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>Skupaj nalog</span>
-                  <span className={`text-2xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>{stats.total}</span>
-                </div>
-              </div>
-              
-              <div className={`p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-green-50'}`}>
-                <div className="flex justify-between items-center mb-2">
-                  <span className={`${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>✅ Dokončano</span>
-                  <span className="text-2xl font-bold text-green-500">{stats.completed}</span>
-                </div>
-              </div>
-              
-              <div className={`p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-yellow-50'}`}>
-                <div className="flex justify-between items-center mb-2">
-                  <span className={`${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>⏳ V teku</span>
-                  <span className="text-2xl font-bold text-yellow-500">{stats.pending}</span>
-                </div>
-              </div>
-              
-              <div className={`p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-purple-50'}`}>
-                <div className="flex justify-between items-center mb-2">
-                  <span className={`${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>🎯 Danes dokončano</span>
-                  <span className="text-2xl font-bold text-purple-500">{stats.todayCompleted}</span>
-                </div>
-              </div>
-              
-              <div className={`p-4 rounded-xl ${darkMode ? 'bg-gray-700' : 'bg-indigo-50'}`}>
-                <div className="flex justify-between items-center mb-2">
-                  <span className={`${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>📈 Stopnja dokončanja</span>
-                  <span className="text-2xl font-bold text-indigo-500">{stats.completionRate}%</span>
-                </div>
-                <div className={`w-full h-2 rounded-full ${darkMode ? 'bg-gray-600' : 'bg-gray-200'} overflow-hidden`}>
-                  <div
-                    className="h-full bg-indigo-500 transition-all duration-500"
-                    style={{ width: `${stats.completionRate}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Floating Add Button */}
-      <button
-        onClick={() => setShowAddModal(true)}
-        className="fixed bottom-24 right-6 w-16 h-16 bg-blue-500 text-white rounded-full shadow-2xl flex items-center justify-center z-40 hover:bg-blue-600 transition-all hover:scale-110"
-      >
-        <Plus className="w-8 h-8" />
-      </button>
-
-      {/* Bottom Navigation */}
-      <div className={`fixed bottom-0 left-0 right-0 ${darkMode ? 'bg-gray-800 border-t border-gray-700' : 'bg-white border-t border-gray-200'} safe-bottom z-30`}>
-        <div className="flex justify-around p-2">
-          <button
-            onClick={() => setActiveTab('today')}
-            className={`flex flex-col items-center p-2 rounded-lg transition-colors ${
-              activeTab === 'today' ? 'text-blue-500' : darkMode ? 'text-gray-400' : 'text-gray-600'
-            }`}
-          >
-            <Star className="w-6 h-6 mb-1" />
-            <span className="text-xs font-medium">Top 3</span>
-          </button>
-          
-          <button
-            onClick={() => setActiveTab('week')}
-            className={`flex flex-col items-center p-2 rounded-lg transition-colors ${
-              activeTab === 'week' ? 'text-blue-500' : darkMode ? 'text-gray-400' : 'text-gray-600'
-            }`}
-          >
-            <Calendar className="w-6 h-6 mb-1" />
-            <span className="text-xs font-medium">Ta teden</span>
-          </button>
-          
-          <button
-            onClick={() => setActiveTab('upcoming')}
-            className={`flex flex-col items-center p-2 rounded-lg transition-colors ${
-              activeTab === 'upcoming' ? 'text-blue-500' : darkMode ? 'text-gray-400' : 'text-gray-600'
-            }`}
-          >
-            <Clock className="w-6 h-6 mb-1" />
-            <span className="text-xs font-medium">Prihodnje</span>
-          </button>
-          
-          <button
-            onClick={() => setActiveTab('calls')}
-            className={`flex flex-col items-center p-2 rounded-lg transition-colors relative ${
-              activeTab === 'calls' ? 'text-blue-500' : darkMode ? 'text-gray-400' : 'text-gray-600'
-            }`}
-          >
-            <Phone className="w-6 h-6 mb-1" />
-            <span className="text-xs font-medium">Klici</span>
-            {tasks.filter(t => !t.completed && t.type === 'call').length > 0 && (
-              <span className="absolute top-0 right-0 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
-                {tasks.filter(t => !t.completed && t.type === 'call').length}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* iOS-style safe area padding */}
-      <style jsx>{`
-        .safe-top { padding-top: env(safe-area-inset-top); }
-        .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-      `}</style>
+          <PortfolioList portfolio={portfolio} stocks={stocks} />
+          <TransactionList transactions={transactions} />
+          <button onClick={resetSimulator} className="w-full rounded-2xl border border-red-400/40 p-3 font-semibold text-red-200 hover:bg-red-500/10">Ponastavi simulator</button>
+        </aside>
+      </main>
     </div>
   );
 };
 
-export default TodoApp;
+const MetricCard = ({ icon, label, value, positive = true }) => (
+  <div className="rounded-3xl border border-white/20 bg-white/15 p-4 backdrop-blur">
+    <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-white/20">{icon}</div>
+    <div className="text-sm text-sky-50">{label}</div>
+    <div className={`mt-1 text-xl font-black ${positive ? 'text-white' : 'text-red-100'}`}>{value}</div>
+  </div>
+);
+
+const PortfolioList = ({ portfolio, stocks }) => {
+  const entries = Object.entries(portfolio);
+  return (
+    <div className="rounded-3xl border border-white/10 bg-white/5 p-5 shadow-xl">
+      <h2 className="mb-4 text-2xl font-bold">Portfelj</h2>
+      {entries.length === 0 ? <p className="text-slate-400">Portfelj je prazen. Kupi prvo delnico.</p> : (
+        <div className="space-y-3">
+          {entries.map(([symbol, holding]) => {
+            const stock = stocks.find((item) => item.symbol === symbol);
+            const marketValue = (stock?.price ?? 0) * holding.shares;
+            const profit = marketValue - holding.averagePrice * holding.shares;
+            return (
+              <div key={symbol} className="rounded-2xl bg-slate-900 p-4">
+                <div className="flex justify-between gap-3">
+                  <div>
+                    <div className="font-black">{symbol}</div>
+                    <div className="text-sm text-slate-400">{formatShares(holding.shares)} delnic @ {formatMoney(holding.averagePrice)}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-bold">{formatMoney(marketValue)}</div>
+                    <div className={profit >= 0 ? 'text-sm text-emerald-300' : 'text-sm text-red-300'}>{formatMoney(profit)}</div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const TransactionList = ({ transactions }) => (
+  <div className="rounded-3xl border border-white/10 bg-white/5 p-5 shadow-xl">
+    <h2 className="mb-4 flex items-center gap-2 text-2xl font-bold"><History className="text-sky-300" /> Zgodovina</h2>
+    {transactions.length === 0 ? <p className="text-slate-400">Ni transakcij.</p> : (
+      <div className="space-y-3">
+        {transactions.map((transaction) => (
+          <div key={transaction.id} className="rounded-2xl bg-slate-900 p-3 text-sm">
+            <div className="flex justify-between font-bold">
+              <span className={transaction.type === 'Nakup' ? 'text-emerald-300' : 'text-red-300'}>{transaction.type} {transaction.symbol}</span>
+              <span>{formatMoney(transaction.value)}</span>
+            </div>
+            <div className="mt-1 text-slate-400">{formatShares(transaction.shares)} delnic po {formatMoney(transaction.price)} · {new Date(transaction.createdAt).toLocaleString('sl-SI')}</div>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+);
+
+export default TradingApp;
+
+const root = createRoot(document.getElementById('root'));
+root.render(<TradingApp />);
