@@ -4,6 +4,7 @@
   "description": "SIMULATOR TRGOVANJA NA BORZI",
   "main": "service-worker.js",
   "scripts": {
+    "build": "node build.js",
     "test": "vitest run",
     "test:watch": "vitest"
   },

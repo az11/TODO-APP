@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowDownRight, ArrowUpRight, BarChart3, BriefcaseBusiness, DollarSign, History, RefreshCw, Search, ShieldAlert, TrendingUp, Wallet } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, BarChart3, BriefcaseBusiness, DollarSign, History, Lock, RefreshCw, Search, ShieldAlert, TrendingUp, Wallet, X } from 'lucide-react';
 
 const STARTING_CASH = 10000;
+const LOCK_STORAGE_KEY = 'todoAppLock';
 
 const initialMarket = [
   { symbol: 'AAPL', name: 'Apple Inc.', sector: 'Tehnologija', price: 203.14, change: 1.24 },
@@ -16,6 +17,27 @@ const initialMarket = [
 const formatMoney = (value) => new Intl.NumberFormat('sl-SI', { style: 'currency', currency: 'USD' }).format(value);
 const formatShares = (value) => Number(value).toLocaleString('sl-SI', { maximumFractionDigits: 6 });
 
+// Hash a string with SHA-256 so the password / security answer are never
+// stored in plain text in localStorage. Returns a hex string.
+const hashText = async (text) => {
+  const data = new TextEncoder().encode(text);
+  const buffer = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(buffer))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+};
+
+const readSavedLock = () => {
+  try {
+    const savedLock = localStorage.getItem(LOCK_STORAGE_KEY);
+    return savedLock ? JSON.parse(savedLock) : null;
+  } catch {
+    return null;
+  }
+};
+
+const emptyLockForm = { current: '', password: '', confirm: '', question: '', answer: '' };
+
 const TradingApp = () => {
   const [stocks, setStocks] = useState(initialMarket);
   const [cash, setCash] = useState(STARTING_CASH);
@@ -26,6 +48,18 @@ const TradingApp = () => {
   const [orderType, setOrderType] = useState('buy');
   const [searchQuery, setSearchQuery] = useState('');
   const [message, setMessage] = useState('');
+  const [hydrated, setHydrated] = useState(false);
+
+  // App lock (PIN/password) state
+  const [appLock, setAppLock] = useState(() => readSavedLock());
+  const [isLocked, setIsLocked] = useState(() => Boolean(readSavedLock()));
+  const [showLockModal, setShowLockModal] = useState(false);
+  const [unlockInput, setUnlockInput] = useState('');
+  const [lockError, setLockError] = useState('');
+  const [forgotMode, setForgotMode] = useState(false);
+  const [resetAnswer, setResetAnswer] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [lockForm, setLockForm] = useState(emptyLockForm);
 
   useEffect(() => {
     const savedState = localStorage.getItem('tradingAppState');
@@ -36,11 +70,13 @@ const TradingApp = () => {
       setTransactions(parsed.transactions ?? []);
       setStocks(parsed.stocks ?? initialMarket);
     }
+    setHydrated(true);
   }, []);
 
   useEffect(() => {
+    if (!hydrated) return;
     localStorage.setItem('tradingAppState', JSON.stringify({ cash, portfolio, transactions, stocks }));
-  }, [cash, portfolio, transactions, stocks]);
+  }, [cash, portfolio, transactions, stocks, hydrated]);
 
   const selectedStock = stocks.find((stock) => stock.symbol === selectedSymbol) ?? stocks[0];
   const filteredStocks = stocks.filter((stock) =>
@@ -136,6 +172,181 @@ const TradingApp = () => {
     setMessage('Simulator je ponastavljen na začetno stanje.');
   };
 
+  // --- App lock / password reset ---
+
+  const persistLock = (config) => {
+    if (config) {
+      localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify(config));
+    } else {
+      localStorage.removeItem(LOCK_STORAGE_KEY);
+    }
+    setAppLock(config);
+  };
+
+  const resetLockForm = () => {
+    setLockForm(emptyLockForm);
+    setLockError('');
+  };
+
+  const handleSaveLock = async () => {
+    setLockError('');
+
+    if (appLock) {
+      const currentHash = await hashText(lockForm.current);
+      if (currentHash !== appLock.passwordHash) {
+        setLockError('Napačno trenutno geslo.');
+        return;
+      }
+    }
+
+    if (lockForm.password.length < 4) {
+      setLockError('Geslo mora imeti vsaj 4 znake.');
+      return;
+    }
+    if (lockForm.password !== lockForm.confirm) {
+      setLockError('Gesli se ne ujemata.');
+      return;
+    }
+    if (!lockForm.question.trim() || !lockForm.answer.trim()) {
+      setLockError('Vnesi varnostno vprašanje in odgovor (za ponastavitev gesla).');
+      return;
+    }
+
+    persistLock({
+      passwordHash: await hashText(lockForm.password),
+      securityQuestion: lockForm.question.trim(),
+      securityAnswerHash: await hashText(lockForm.answer.trim().toLowerCase())
+    });
+    resetLockForm();
+    setShowLockModal(false);
+  };
+
+  const handleRemoveLock = async () => {
+    setLockError('');
+    const currentHash = await hashText(lockForm.current);
+    if (currentHash !== appLock.passwordHash) {
+      setLockError('Napačno trenutno geslo.');
+      return;
+    }
+    persistLock(null);
+    resetLockForm();
+    setShowLockModal(false);
+  };
+
+  const handleUnlock = async () => {
+    const inputHash = await hashText(unlockInput);
+    if (inputHash === appLock.passwordHash) {
+      setIsLocked(false);
+      setUnlockInput('');
+      setLockError('');
+    } else {
+      setLockError('Napačno geslo.');
+    }
+  };
+
+  const handleResetPassword = async () => {
+    setLockError('');
+    const answerHash = await hashText(resetAnswer.trim().toLowerCase());
+    if (answerHash !== appLock.securityAnswerHash) {
+      setLockError('Napačen odgovor na varnostno vprašanje.');
+      return;
+    }
+    if (resetNewPassword.length < 4) {
+      setLockError('Novo geslo mora imeti vsaj 4 znake.');
+      return;
+    }
+
+    persistLock({ ...appLock, passwordHash: await hashText(resetNewPassword) });
+    setIsLocked(false);
+    setForgotMode(false);
+    setResetAnswer('');
+    setResetNewPassword('');
+    setUnlockInput('');
+    setLockError('');
+  };
+
+  if (isLocked && appLock) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-white/5 p-6 shadow-xl">
+          <div className="flex flex-col items-center mb-6">
+            <div className="w-16 h-16 rounded-full bg-emerald-500 flex items-center justify-center mb-3">
+              <Lock className="w-8 h-8 text-slate-950" />
+            </div>
+            <h2 className="text-xl font-bold">
+              {forgotMode ? 'Ponastavi geslo' : 'Aplikacija zaklenjena'}
+            </h2>
+            <p className="mt-2 text-sm text-slate-400 text-center">Portfelj in naročila so skriti, dokler ne vneseš gesla.</p>
+          </div>
+
+          {!forgotMode ? (
+            <div className="space-y-4">
+              <input
+                type="password"
+                inputMode="numeric"
+                placeholder="Vnesi geslo"
+                value={unlockInput}
+                onChange={(e) => { setUnlockInput(e.target.value); setLockError(''); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') handleUnlock(); }}
+                autoFocus
+                className="w-full rounded-2xl border border-white/10 bg-slate-900 p-3 text-center outline-none ring-emerald-400 focus:ring-2"
+              />
+              {lockError && <p className="text-sm text-red-300 text-center">{lockError}</p>}
+              <button
+                onClick={handleUnlock}
+                className="w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-sky-500 p-3 font-black text-slate-950"
+              >
+                Odkleni
+              </button>
+              <button
+                onClick={() => { setForgotMode(true); setLockError(''); }}
+                className="w-full text-sm text-sky-300 font-medium"
+              >
+                Pozabljeno geslo?
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div>
+                <label className="block mb-2 text-sm font-semibold text-slate-300">
+                  {appLock.securityQuestion}
+                </label>
+                <input
+                  type="text"
+                  placeholder="Odgovor"
+                  value={resetAnswer}
+                  onChange={(e) => { setResetAnswer(e.target.value); setLockError(''); }}
+                  className="w-full rounded-2xl border border-white/10 bg-slate-900 p-3 outline-none ring-emerald-400 focus:ring-2"
+                />
+              </div>
+              <input
+                type="password"
+                inputMode="numeric"
+                placeholder="Novo geslo (vsaj 4 znake)"
+                value={resetNewPassword}
+                onChange={(e) => { setResetNewPassword(e.target.value); setLockError(''); }}
+                className="w-full rounded-2xl border border-white/10 bg-slate-900 p-3 outline-none ring-emerald-400 focus:ring-2"
+              />
+              {lockError && <p className="text-sm text-red-300 text-center">{lockError}</p>}
+              <button
+                onClick={handleResetPassword}
+                className="w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-sky-500 p-3 font-black text-slate-950"
+              >
+                Ponastavi in odkleni
+              </button>
+              <button
+                onClick={() => { setForgotMode(false); setResetAnswer(''); setResetNewPassword(''); setLockError(''); }}
+                className="w-full text-sm text-sky-300 font-medium"
+              >
+                Nazaj na prijavo
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-950 text-white">
       <header className="bg-gradient-to-br from-emerald-500 via-sky-500 to-indigo-700 px-5 pb-8 pt-6 shadow-2xl">
@@ -146,9 +357,18 @@ const TradingApp = () => {
               <h1 className="mt-2 text-4xl font-black">Aplikacija za trgovanje</h1>
               <p className="mt-2 max-w-2xl text-sky-50">Simuliraj nakupe in prodaje delnic, spremljaj portfelj ter se uči upravljanja tveganj brez pravega denarja.</p>
             </div>
-            <button onClick={refreshMarket} className="rounded-2xl bg-white/15 p-4 backdrop-blur transition hover:bg-white/25" aria-label="Osveži trg">
-              <RefreshCw className="h-7 w-7" />
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => { resetLockForm(); setShowLockModal(true); }}
+                className="rounded-2xl bg-white/15 p-4 backdrop-blur transition hover:bg-white/25"
+                aria-label={appLock ? 'Spremeni geslo' : 'Nastavi geslo'}
+              >
+                <Lock className={`h-7 w-7 ${appLock ? 'text-emerald-100' : ''}`} />
+              </button>
+              <button onClick={refreshMarket} className="rounded-2xl bg-white/15 p-4 backdrop-blur transition hover:bg-white/25" aria-label="Osveži trg">
+                <RefreshCw className="h-7 w-7" />
+              </button>
+            </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-4">
@@ -225,6 +445,81 @@ const TradingApp = () => {
           <button onClick={resetSimulator} className="w-full rounded-2xl border border-red-400/40 p-3 font-semibold text-red-200 hover:bg-red-500/10">Ponastavi simulator</button>
         </aside>
       </main>
+
+      {showLockModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-end sm:items-center sm:justify-center p-0 sm:p-6">
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-white/10 bg-slate-900 p-6 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-6">
+              <h2 className="text-xl font-bold">
+                {appLock ? 'Spremeni geslo' : 'Nastavi geslo'}
+              </h2>
+              <button onClick={() => { setShowLockModal(false); resetLockForm(); }} aria-label="Zapri">
+                <X className="w-6 h-6 text-slate-400" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {appLock && (
+                <input
+                  type="password"
+                  placeholder="Trenutno geslo"
+                  value={lockForm.current}
+                  onChange={(e) => setLockForm({ ...lockForm, current: e.target.value })}
+                  className="w-full rounded-2xl border border-white/10 bg-slate-950 p-3 outline-none ring-emerald-400 focus:ring-2"
+                />
+              )}
+
+              <input
+                type="password"
+                placeholder={appLock ? 'Novo geslo (vsaj 4 znake)' : 'Geslo (vsaj 4 znake)'}
+                value={lockForm.password}
+                onChange={(e) => setLockForm({ ...lockForm, password: e.target.value })}
+                className="w-full rounded-2xl border border-white/10 bg-slate-950 p-3 outline-none ring-emerald-400 focus:ring-2"
+              />
+              <input
+                type="password"
+                placeholder="Ponovi geslo"
+                value={lockForm.confirm}
+                onChange={(e) => setLockForm({ ...lockForm, confirm: e.target.value })}
+                className="w-full rounded-2xl border border-white/10 bg-slate-950 p-3 outline-none ring-emerald-400 focus:ring-2"
+              />
+
+              <input
+                type="text"
+                placeholder="Varnostno vprašanje (npr. Ime hišnega ljubljenčka?)"
+                value={lockForm.question}
+                onChange={(e) => setLockForm({ ...lockForm, question: e.target.value })}
+                className="w-full rounded-2xl border border-white/10 bg-slate-950 p-3 outline-none ring-emerald-400 focus:ring-2"
+              />
+              <input
+                type="text"
+                placeholder="Odgovor (za ponastavitev gesla)"
+                value={lockForm.answer}
+                onChange={(e) => setLockForm({ ...lockForm, answer: e.target.value })}
+                className="w-full rounded-2xl border border-white/10 bg-slate-950 p-3 outline-none ring-emerald-400 focus:ring-2"
+              />
+
+              {lockError && <p className="text-sm text-red-300">{lockError}</p>}
+
+              <button
+                onClick={handleSaveLock}
+                className="w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-sky-500 p-4 font-black text-slate-950"
+              >
+                {appLock ? 'Shrani spremembe' : 'Vklopi zaklep'}
+              </button>
+
+              {appLock && (
+                <button
+                  onClick={handleRemoveLock}
+                  className="w-full rounded-2xl border border-red-400/40 p-3 font-semibold text-red-200 hover:bg-red-500/10"
+                >
+                  Odstrani zaklep
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
